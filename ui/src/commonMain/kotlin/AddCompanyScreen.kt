@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +54,9 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
     var said by rememberSaveable { mutableStateOf("") }
     var wrong by rememberSaveable { mutableStateOf(false) }
     var looking by remember { mutableStateOf(false) }
+    val answer = remember { BringIntoViewRequester() }
+    // On a phone held sideways, or with large letters, the answer would stand below the edge.
+    LaunchedEffect(said) { if (said.isNotEmpty()) answer.bringIntoView() }
 
     fun go() {
         if (looking) return
@@ -92,7 +98,7 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
             Button({ go() }, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("continue"), enabled = !looking && typed.isNotBlank()) { Text(words.goOn, style = MaterialTheme.typography.titleMedium) }
             Spacer(Modifier.height(16.dp))
             Text(
-                said, Modifier.fillMaxWidth().testTag("said").semantics { liveRegion = LiveRegionMode.Polite },
+                said, Modifier.fillMaxWidth().bringIntoViewRequester(answer).testTag("said").semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyLarge, color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
