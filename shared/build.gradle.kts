@@ -20,10 +20,12 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(libs.kotlinx.coroutines.core)
-            implementation(libs.kotlinx.serialization.json)
+            api(libs.kotlinx.serialization.json)
             api(libs.ktor.client.core)
+            implementation(libs.kotlinx.datetime)
+            implementation(libs.kotlinx.io.core)
         }
-        commonTest.dependencies { implementation(kotlin("test")); implementation(libs.kotlinx.coroutines.test) }
+        commonTest.dependencies { implementation(kotlin("test")); implementation(libs.kotlinx.coroutines.test); implementation(libs.ktor.client.mock) }
         androidMain.dependencies { implementation(libs.ktor.client.okhttp) }
         iosMain.dependencies { implementation(libs.ktor.client.darwin) }
         linuxX64Main.dependencies { implementation(libs.ktor.client.curl) }

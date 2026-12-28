@@ -51,6 +51,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.io.core)
     implementation(libs.unifiedpush.connector)
     implementation(libs.unifiedpush.embedded.fcm)
 

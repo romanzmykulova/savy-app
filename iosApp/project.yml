@@ -27,6 +27,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [en, cs]
         UILaunchScreen: {}
+        CFBundleURLTypes: [{ CFBundleURLName: im.savy.app, CFBundleURLSchemes: [im.savy.app] }]
         # Compose refuses to start without it.
         CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

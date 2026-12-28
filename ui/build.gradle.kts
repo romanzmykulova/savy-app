@@ -21,5 +21,7 @@ kotlin {
         implementation(libs.compose.foundation)
         api(libs.compose.ui)
         implementation(libs.compose.material3)
+        implementation(libs.kotlinx.datetime)
     }
+    sourceSets.androidMain.dependencies { implementation(libs.androidx.activity.compose); implementation(libs.androidx.core.ktx) }
 }

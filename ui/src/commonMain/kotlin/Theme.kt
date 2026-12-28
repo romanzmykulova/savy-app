@@ -1,25 +1,58 @@
 package im.savy.app.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import im.savy.app.account.Colours
 
-// The CRM's own tokens (`--crm-*`), so that the app and the page look like one thing.
-private val light = lightColorScheme(
-    primary = Color(0xFF2563EB), onPrimary = Color.White, primaryContainer = Color(0xFFD9E4F9), onPrimaryContainer = Color(0xFF1E40AF),
-    background = Color.White, onBackground = Color(0xFF1E293B), surface = Color.White, onSurface = Color(0xFF1E293B),
-    surfaceVariant = Color(0xFFF1F5F9), onSurfaceVariant = Color(0xFF475569), outline = Color(0xFF64748B), outlineVariant = Color(0xFFE2E8F0),
-    error = Color(0xFFDC2626), errorContainer = Color(0xFFFEE2E2), onErrorContainer = Color(0xFF7F1D1D),
+// The CRM's base skin (`--crm-*`): before the first company, and for what a company's colours do not say.
+private val baseLight = mapOf(
+    "primary" to "#2563eb", "text-on-primary" to "#ffffff", "primary-soft" to "#d9e4f9", "primary-text" to "#1e40af", "bg" to "#ffffff", "bg-alt" to "#eef2f7", "surface" to "#ffffff",
+    "surface-2" to "#f1f5f9", "border" to "#e2e8f0", "border-strong" to "#64748b", "text" to "#1e293b", "text-secondary" to "#475569", "text-muted" to "#64748b", "danger" to "#dc2626", "danger-soft" to "#fee2e2",
 )
-private val dark = darkColorScheme(
-    primary = Color(0xFF60A5FA), onPrimary = Color(0xFF0F172A), primaryContainer = Color(0xFF283C57), onPrimaryContainer = Color(0xFF93BBFD),
-    background = Color(0xFF0F172A), onBackground = Color(0xFFF1F5F9), surface = Color(0xFF0F172A), onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF334155), onSurfaceVariant = Color(0xFFCBD5E1), outline = Color(0xFF94A3B8), outlineVariant = Color(0xFF334155),
-    error = Color(0xFFF87171), errorContainer = Color(0xFF452A35), onErrorContainer = Color(0xFFFECACA),
+private val baseDark = mapOf(
+    "primary" to "#60a5fa", "text-on-primary" to "#0f172a", "primary-soft" to "#283c57", "primary-text" to "#93bbfd", "bg" to "#0f172a", "bg-alt" to "#0a1020", "surface" to "#0f172a",
+    "surface-2" to "#334155", "border" to "#334155", "border-strong" to "#94a3b8", "text" to "#f1f5f9", "text-secondary" to "#cbd5e1", "text-muted" to "#94a3b8", "danger" to "#f87171", "danger-soft" to "#452a35",
 )
 
+/** `#rrggbb` or `#rrggbbaa`; null = that was no colour. */
+fun colour(hex: String?): Color? {
+    val n = hex?.removePrefix("#")?.takeIf { it.length == 6 || it.length == 8 }?.toLongOrNull(16) ?: return null
+    return if (hex.length == 7) Color(0xFF000000 or n) else Color((n and 0xFF shl 24) or (n shr 8))
+}
+
+/** One look of a skin as the parts of Material the app draws with. */
+class Look(said: Map<String, String>, val dark: Boolean) {
+    private val base = if (dark) baseDark else baseLight
+    // A colour that lets what is behind it through is laid on the surface once: text stands on what is seen.
+    private val ground = colour(said["surface"]) ?: colour(base["surface"])!!
+    private val of: (String) -> Color = { name -> (colour(said[name]) ?: colour(base[name])!!).compositeOver(ground) }
+    val scheme: ColorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = of("primary"), onPrimary = of("text-on-primary"), primaryContainer = of("primary-soft"), onPrimaryContainer = of("primary-text"),
+        secondaryContainer = of("primary-soft"), onSecondaryContainer = of("primary-text"),
+        background = of("bg"), onBackground = of("text"), surface = of("surface"), onSurface = of("text"), surfaceVariant = of("surface-2"), onSurfaceVariant = of("text-secondary"),
+        surfaceContainer = of("bg-alt"), surfaceContainerLow = of("surface"), surfaceContainerHigh = of("surface-2"), surfaceContainerHighest = of("surface-2"),
+        outline = of("border-strong"), outlineVariant = of("border"), error = of("danger"), errorContainer = of("danger-soft"), onErrorContainer = of("text"),
+    )
+}
+
+/** The look of the bar on top: dark over a light page where the person has "mixed". */
+val LocalBar = staticCompositionLocalOf<ColorScheme?> { null }
+
+/** [colours] = the open company's, as its person has them there; [asPhone] = light and dark as the phone instead. */
 @Composable
-fun SavyTheme(isDark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) = MaterialTheme(if (isDark) dark else light, content = content)
+fun SavyTheme(colours: Colours = Colours(), asPhone: Boolean = false, isDark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val dark = if (asPhone || colours.mode.isEmpty()) isDark else colours.mode == "dark"
+    val page = remember(colours, dark) { Look(if (dark) colours.dark else colours.light, dark) }
+    val bar = remember(colours, page) { if (!asPhone && colours.mode == "mixed") Look(colours.dark, true) else page }
+    PhoneBar(bar.dark)
+    CompositionLocalProvider(LocalBar provides bar.scheme) { MaterialTheme(page.scheme, content = content) }
+}

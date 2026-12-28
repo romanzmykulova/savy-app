@@ -1,0 +1,224 @@
+package im.savy.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import im.savy.app.Savy
+import im.savy.app.Space
+import im.savy.app.account.Company
+import im.savy.app.rooms.Column as Messages
+import im.savy.app.rooms.Message
+import im.savy.app.rooms.Person
+import im.savy.app.rooms.Unsent
+import im.savy.app.words.local
+import im.savy.app.words.read
+import im.savy.app.words.safe
+import im.savy.app.words.sentence
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlin.time.Clock
+
+/** What stands in the list, the newest first: the list grows upwards, so older ones move nothing on the screen. */
+private sealed interface Shown {
+    val key: String
+    data class Said(val message: Message, val headed: Boolean) : Shown { override val key get() = "m${message.id}" }
+    /** Its key goes over to the message the CRM makes of it, so that nothing jumps. */
+    data class Waits(val message: Unsent) : Shown { override val key get() = "u${message.key}" }
+    data class Day(val date: LocalDate) : Shown { override val key get() = "d$date" }
+    data object Fresh : Shown { override val key get() = "new" }
+}
+
+private fun shown(messages: List<Message>, unsent: List<Unsent>, freshAfter: Int, me: Int): List<Shown> {
+    val out = ArrayList<Shown>(); var day: LocalDate? = null; var before: Message? = null; var said = freshAfter <= 0
+    for (m in messages) {
+        val at = local(m.at); val today = at?.date
+        val newDay = today != null && today != day
+        if (newDay) { out += Shown.Day(today); day = today }
+        val first = !said && m.id > freshAfter && m.author != me
+        if (first) { out += Shown.Fresh; said = true }
+        val close = before?.let { b -> b.author == m.author && b.kind == m.kind && b.byAi == m.byAi && at != null && local(b.at)?.let { (at.date == it.date) && at.time.toSecondOfDay() - it.time.toSecondOfDay() < 300 } == true } == true
+        out += Shown.Said(m, newDay || first || !close); before = m
+    }
+    val there = messages.mapNotNullTo(HashSet()) { it.key.ifEmpty { null } }
+    unsent.filter { it.key !in there }.forEach { out += Shown.Waits(it) }
+    return out.asReversed()
+}
+
+/** A room ([root] 0) or a thread of it. */
+@Composable
+fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: Int, back: () -> Unit, thread: (Int) -> Unit) {
+    val words = LocalWords.current; val chat = space.chat; val scope = rememberCoroutineScope()
+    val list by chat.list.collectAsState(); val columns by chat.columns.collectAsState(); val unsent by chat.queue.waiting.collectAsState(); val offline by chat.offline.collectAsState(); val seen by savy.isSeen.collectAsState()
+    DisposableEffect(Unit) { chat.open(room); if (root > 0) chat.open(room, root); onDispose { if (root > 0) chat.close(room, root) else chat.close(room) } }
+    val about = list.rooms.firstOrNull { it.id == room }; val column = columns[room to root] ?: Messages(room, root)
+    val me = company.about.person.id
+    // Where the new ones begin stands still while the room is open.
+    var freshAfter by rememberSaveable { mutableIntStateOf(-1) }
+    if (freshAfter < 0 && column.fresh) freshAfter = column.readTo
+    val shown = remember(column.messages, unsent, freshAfter, me) { shown(column.messages, unsent.filter { it.room == room && it.root == root }, freshAfter, me) }
+    val at = rememberLazyListState(); val below by remember { derivedStateOf { at.firstVisibleItemIndex > 2 } }
+    val newest = shown.firstOrNull()?.key; val lastId = column.messages.lastOrNull()?.id ?: 0
+    var placed by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(column.fresh, freshAfter) {
+        if (placed || !column.fresh) return@LaunchedEffect
+        val line = shown.indexOf(Shown.Fresh)
+        // Many new ones: begin where they begin, in the upper part of the screen.
+        if (line > 6) at.scrollToItem(line, -at.layoutInfo.viewportSize.height * 2 / 3)
+        placed = true
+    }
+    // A new one comes into sight for whoever reads the end; whoever reads further up is left alone.
+    LaunchedEffect(newest) { if (at.firstVisibleItemIndex <= 2 || shown.firstOrNull() is Shown.Waits) at.scrollToItem(0) }
+    LaunchedEffect(lastId, below, seen, column.fresh, offline) { if (seen && column.fresh && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
+    val top by remember { derivedStateOf { (at.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= at.layoutInfo.totalItemsCount - 8 } }
+    LaunchedEffect(top, column.moreBefore, column.messages.firstOrNull()?.id, column.fresh) { if (top && column.moreBefore && column.fresh) chat.older(room, root) }
+
+    Column(Modifier.fillMaxSize()) {
+        Bar(if (root > 0) words.thread else about?.title.orEmpty(), if (root > 0) about?.title.orEmpty() else about?.let { if (it.direct && it.people <= 2) "" else words.people(it.people) }.orEmpty(), back)
+        SignedOut(savy, space, company)
+        if (offline) Line(words.offline)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (shown.isEmpty()) Middle(if (column.fresh) words.noMessages else if (offline) "" else words.loading)
+            else LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("messages"), at, PaddingValues(horizontal = 12.dp, vertical = 10.dp), reverseLayout = true) {
+                items(shown, { it.key }, { it::class }) { one ->
+                    when (one) {
+                        is Shown.Said -> if (one.message.kind == "event") Event(sentence(one.message.html)) else Said(one.message, one.headed, one.message.author == me && !one.message.byAi, list.people, me, if (root == 0) ({ thread(if (one.message.root > 0) one.message.root else one.message.id) }) else null)
+                        is Shown.Waits -> Waits(one.message, { chat.queue.again(one.message.key) }, { chat.queue.drop(one.message.key) })
+                        is Shown.Day -> Event(dayOf(one.date, words))
+                        Shown.Fresh -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                            Text(words.fresh, Modifier.padding(horizontal = 10.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge)
+                            HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+            if (below) SmallFloatingActionButton({ scope.launch { at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Text("↓", Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
+        }
+        if (about?.can?.write == false) Text(words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Composer(space, "$room/$root") { chat.send(room, root, it) }
+    }
+}
+
+private fun dayOf(date: LocalDate, words: Words): String {
+    val today = local(Clock.System.now().toString())!!.date
+    return when (today.toEpochDays() - date.toEpochDays()) { 0L -> words.today; 1L -> words.yesterday; else -> words.date(date.day, date.month.ordinal + 1, date.year) }
+}
+
+@Composable
+private fun Event(said: String) = Text(said, Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+
+@Composable
+private fun Said(m: Message, headed: Boolean, mine: Boolean, people: Map<Int, Person>, me: Int, thread: (() -> Unit)?) {
+    val words = LocalWords.current; val colours = MaterialTheme.colorScheme; val links = LocalUriHandler.current
+    val name = people[m.author]?.name.orEmpty().ifEmpty { words.somebody }
+    Row(Modifier.fillMaxWidth().padding(top = if (headed) 10.dp else 2.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+        if (!mine) Box(Modifier.width(44.dp)) { if (headed) Face(name, m.author, 36.dp) }
+        Column(Modifier.weight(1f, false).widthIn(max = 560.dp).padding(start = if (mine) 44.dp else 0.dp, end = if (mine) 0.dp else 20.dp), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+            if (headed) Row(Modifier.padding(bottom = 3.dp, start = 2.dp, end = 2.dp), verticalAlignment = Alignment.Bottom) {
+                if (!mine) Text(name + if (m.byAi) " 🤖" else "", Modifier.weight(1f, false).padding(end = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                local(m.at)?.let { Text(clock(it), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant) }
+            }
+            if (m.deleted) Text(words.deleted, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = colours.onSurfaceVariant)
+            else {
+                if (m.md.isNotEmpty()) Surface(shape = RoundedCornerShape(14.dp), color = if (mine) colours.primaryContainer else colours.surfaceVariant, contentColor = colours.onSurface) {
+                    SelectionContainer { Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Read(remember(m.id, m.seq, m.md) { read(m.md) }, me) } }
+                }
+                for (file in m.files) Text("📎 ${file.name} · ${sizeOf(file.size)}", Modifier.padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(colours.surfaceVariant).clickable { safe(file.url)?.let { runCatching { links.openUri(it) } } }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyMedium)
+                if (m.edited) Text(words.edited, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
+                for (job in m.jobs) Text("🤖 ${people[job.agent]?.name.orEmpty().ifEmpty { words.somebody }} ${words.job[job.state].orEmpty()}${if (job.title.isEmpty()) "" else ": ${job.title}"}", Modifier.padding(4.dp), style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant)
+            }
+            val replies = m.replies?.count ?: 0
+            if (thread != null && (!m.deleted || replies > 0)) {
+                val inThread = m.root > 0
+                Text(if (replies > 0) "💬 ${words.replies(replies)}" else if (inThread) "💬 ${words.thread}" else "↩", Modifier.widthIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = thread).heightIn(min = if (replies > 0 || inThread) 44.dp else 36.dp).padding(horizontal = 10.dp, vertical = if (replies > 0 || inThread) 11.dp else 5.dp).semantics { if (replies == 0 && !inThread) contentDescription = words.reply }.testTag("thread"),
+                    fontSize = if (replies > 0 || inThread) 14.sp else 18.sp, fontWeight = FontWeight.Medium, color = if (replies > 0 || inThread) colours.onPrimaryContainer else colours.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+private fun sizeOf(bytes: Long) = if (bytes < 1_000_000) "${(bytes + 999) / 1000} kB" else "${bytes / 1_000_000}.${bytes / 100_000 % 10} MB"
+
+@Composable
+private fun Waits(m: Unsent, again: () -> Unit, drop: () -> Unit) {
+    val words = LocalWords.current; val colours = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp, start = 44.dp), horizontalAlignment = Alignment.End) {
+        Surface(shape = RoundedCornerShape(14.dp), color = if (m.refused.isEmpty()) colours.primaryContainer else colours.errorContainer, contentColor = colours.onSurface) { Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Read(remember(m.text) { read(m.text) }, 0) } }
+        if (m.refused.isEmpty()) Text("🕓", Modifier.padding(horizontal = 4.dp).semantics { contentDescription = words.waiting }, style = MaterialTheme.typography.bodySmall)
+        else {
+            Text(words.notSent(m.refused), Modifier.padding(4.dp), color = colours.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
+            Row { TextButton(drop) { Text(words.drop) }; TextButton(again) { Text(words.again) } }
+        }
+    }
+}
+
+/** The box to write in, docked above the keyboard. What was begun stays with its room. */
+@Composable
+private fun Composer(space: Space, place: String, send: (String) -> Unit) {
+    val words = LocalWords.current
+    var text by rememberSaveable(place) { mutableStateOf(space.drafts[place].orEmpty()) }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+            OutlinedTextField(text, { text = it; space.drafts[place] = it }, Modifier.weight(1f).testTag("write"), placeholder = { Text(words.write) }, maxLines = 6, shape = RoundedCornerShape(22.dp), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences))
+            Button({ send(text); text = ""; space.drafts.remove(place) }, Modifier.padding(start = 8.dp).size(56.dp).semantics { contentDescription = words.send }.testTag("send"), enabled = text.isNotBlank(), shape = CircleShape, contentPadding = PaddingValues(0.dp)) { Text("➤", Modifier.clearAndSetSemantics {}, fontSize = 20.sp) }
+        }
+    }
+}

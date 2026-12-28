@@ -7,7 +7,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import im.savy.app.account.Found
-import im.savy.app.ui.AddCompanyScreen
+import im.savy.app.ui.AddCompany
 import im.savy.app.ui.Czech
 import im.savy.app.ui.English
 import im.savy.app.ui.LocalWords
@@ -32,7 +32,7 @@ class FirstScreenShotTest {
         rule.setContent {
             val density = androidx.compose.ui.platform.LocalDensity.current
             CompositionLocalProvider(LocalWords provides if (czech) Czech else English, androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, letters)) {
-                SavyTheme(dark) { Surface { AddCompanyScreen { Found.NotForApp } } }
+                SavyTheme(isDark = dark) { Surface { AddCompany({ Found.NotForApp }, { true }) } }
             }
         }
         rule.onNodeWithTag("address").performTextInput("crm.example.com")

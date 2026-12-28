@@ -21,8 +21,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,14 +44,30 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import im.savy.app.Savy
+import im.savy.app.Signing
 import im.savy.app.account.Found
-import im.savy.app.account.lookAt
+import im.savy.app.account.Hello
 import im.savy.app.account.siteAddress
-import im.savy.app.net.Site
 
-/** The first thing anybody sees: where is your CRM? */
+/** What is to be read of a sign-in that is under way or came to nothing; '' = none is. */
+fun said(signing: Signing, words: Words) = when (signing) {
+    Signing.None -> ""
+    is Signing.Away -> words.inBrowser(signing.name)
+    is Signing.Trading -> words.trading(signing.name)
+    Signing.Declined -> words.declined
+    is Signing.Failed -> signing.why.ifEmpty { words.failed }
+}
+
+/** The first thing anybody sees: where is your CRM? [offered] = an address a page of a CRM handed over; it only fills the field. */
 @Composable
-fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address).let { site -> try { lookAt(site) } finally { site.client.close() } } }) {
+fun AddCompanyScreen(savy: Savy, offered: String, back: (() -> Unit)?) {
+    val signing by savy.signing.collectAsState()
+    AddCompany(savy::look, savy::signIn, signing, savy::calm, offered, back)
+}
+
+@Composable
+fun AddCompany(look: suspend (String) -> Found, signIn: (Hello) -> Boolean, signing: Signing = Signing.None, calm: () -> Unit = {}, offered: String = "", back: (() -> Unit)? = null) {
     val words = LocalWords.current
     var typed by rememberSaveable { mutableStateOf("") }
     // What came of it by its name, so that a turned phone and another language draw it anew.
@@ -58,14 +76,16 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
     // The address being looked at; a screen that was made anew meanwhile looks again.
     var asked by rememberSaveable { mutableStateOf("") }
     val looking = asked.isNotEmpty()
-    val wrong = !looking && outcome.isNotEmpty() && outcome != "found"
+    val under = said(signing, words)
+    val wrong = !looking && (outcome.isNotEmpty() || signing is Signing.Failed)
     val said = if (looking) words.looking else when (outcome) {
         "no-address" -> words.noAddress
         "not-for-app" -> words.notForApp(about)
         "no-crm" -> words.noCrm(about)
         "no-answer" -> words.noAnswer(about)
-        "found" -> words.foundIt(about)
-        else -> ""
+        "off" -> words.switchedOff(about)
+        "no-browser" -> words.noBrowser
+        else -> under
     }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -74,9 +94,11 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
         if (asked.isEmpty()) return@LaunchedEffect
         val found = look(asked)
         about = (found as? Found.Crm)?.hello?.name.orEmpty().ifBlank { asked.removePrefix("https://") }
-        outcome = when (found) { is Found.Crm -> "found"; Found.NotForApp -> "not-for-app"; Found.NoCrm -> "no-crm"; Found.NoAnswer -> "no-answer" }
+        outcome = when (found) { is Found.Crm -> if (found.hello.connect.isEmpty()) "off" else if (signIn(found.hello)) "" else "no-browser"; Found.NotForApp -> "not-for-app"; Found.NoCrm -> "no-crm"; Found.NoAnswer -> "no-answer" }
         asked = ""
     }
+
+    LaunchedEffect(offered) { if (offered.isNotEmpty()) { typed = offered.removePrefix("https://"); outcome = "" } }
 
     fun go() {
         if (looking || typed.isBlank()) return
@@ -93,6 +115,7 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
     val above = if (maxHeight < 480.dp) 12.dp else 48.dp
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = above)) {
+            if (back != null) TextButton({ calm(); back() }, Modifier.padding(bottom = 8.dp)) { Text("← " + words.back) }
             Text("Savy", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(8.dp))
             Text(words.addCompany, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
@@ -100,7 +123,7 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
             Text(words.addCompanyWhy, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(28.dp))
             OutlinedTextField(
-                typed, { typed = it; outcome = "" },
+                typed, { typed = it; outcome = ""; if (signing !is Signing.Trading) calm() },
                 Modifier.fillMaxWidth().testTag("address"),
                 label = { Text(words.address) }, placeholder = { Text(words.addressExample) },
                 singleLine = true, isError = wrong, readOnly = looking,
@@ -114,7 +137,7 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
                 style = MaterialTheme.typography.bodyLarge, color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            Button({ go() }, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("continue"), enabled = !looking && typed.isNotBlank()) { Text(words.goOn, style = MaterialTheme.typography.titleMedium) }
+            Button({ go() }, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("continue"), enabled = !looking && signing !is Signing.Trading && typed.isNotBlank()) { Text(words.goOn, style = MaterialTheme.typography.titleMedium) }
         }
     }
     }

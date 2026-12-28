@@ -2,7 +2,7 @@ import Savy
 import SwiftUI
 
 @main struct SavyMain: App {
-    var body: some Scene { WindowGroup { Whole().ignoresSafeArea() } }
+    var body: some Scene { WindowGroup { Whole().ignoresSafeArea().onOpenURL { IosPhoneKt.opened(link: $0.absoluteString) } } }
 }
 
 struct Whole: UIViewControllerRepresentable {

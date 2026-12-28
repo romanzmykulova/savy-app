@@ -1,0 +1,68 @@
+package im.savy.app
+
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import com.github.takahirom.roborazzi.captureRoboImage
+import im.savy.app.store.Folder
+import im.savy.app.store.Vault
+import im.savy.app.ui.SavyApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.io.files.Path
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Pictures for whoever builds, `build/pictures`; they judge nothing. Invented people, and no network: what the phone kept. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-xhdpi", application = android.app.Application::class)
+class ScreensShotTest {
+    @get:Rule val rule = createComposeRule()
+
+    private fun savy(mode: String): Savy {
+        val at = File.createTempFile("savy", "").apply { delete(); mkdirs() }
+        fun put(name: String, text: String) = File(at, name).apply { parentFile!!.mkdirs() }.writeText(text)
+        val violet = """{"primary":"#7c3aed","text-on-primary":"#ffffff","primary-soft":"#ede4fb","primary-text":"#5b21b6","bg":"#ffffff","bg-alt":"#f4f0fa","surface":"#ffffff","surface-2":"#f4f0fa","border":"#e6ddf3","text":"#2a2433","text-secondary":"#564c66"}"""
+        val night = """{"primary":"#a78bfa","text-on-primary":"#1c1430","primary-soft":"#2e2350","primary-text":"#c4b5fd","bg":"#171226","bg-alt":"#110d1d","surface":"#1f1833","surface-2":"#2a2145","border":"#372c58","text":"#f3f0fa","text-secondary":"#cfc6e4"}"""
+        put("companies.json", """{"companies":[{"address":"https://crm.example.com","name":"Orchard & Sons","about":{"person":{"id":1,"name":"Marta Example"},"features":{"team_chat":true},"colours":{"mode":"$mode","light":$violet,"dark":$night}}},{"address":"https://two.example.com","name":"Lighthouse","about":{"person":{"id":9,"name":"Marta Example"},"features":{"team_chat":true}}}],"open":"https://crm.example.com"}""")
+        put("crm.example.com/rooms.json", """{"rooms":[{"id":1,"title":"🔥 Harvest","people_count":6,"unread":true,"calls":2,"last_message_at":"2026-12-28T08:04:00Z","project":{"id":4,"name":"Harvest","color":"#b45309"}},{"id":2,"title":"Tomas Example","direct":true,"faces":[2],"people_count":2,"unread":true,"last_message_at":"2026-12-28T07:00:00Z"},{"id":3,"title":"Everybody, with a name much too long for one line of a phone","topic":"What concerns us all","people_count":41,"last_message_at":"2026-12-20T07:00:00Z"}],"people":{"1":{"id":1,"name":"Marta Example"},"2":{"id":2,"name":"Tomas Example"},"3":{"id":3,"name":"Ada","ai":true}},"me":{"id":1}}""")
+        put("two.example.com/rooms.json", """{"rooms":[{"id":1,"title":"Lamps","people_count":3,"calls":1,"unread":true}]}""")
+        put("crm.example.com/unsent.json", """[{"key":"k","room":1,"root":0,"text":"Then I order the crates.","at":"2026-12-28T08:06:00Z"},{"key":"l","room":1,"root":0,"text":"And ladders","at":"2026-12-28T08:06:00Z","refused":"The room is archived."}]""")
+        put("crm.example.com/room-1.json", """{"seq":9,"readTo":3,"messages":[
+            {"id":1,"room":1,"author":2,"md":"Morning! The **north field** is ready, see https://example.com/plan","at":"2026-12-27T08:00:00Z","seq":1},
+            {"id":2,"room":1,"author":2,"md":"- ladders\n- crates: `40`\n\n> Who brings the van?","at":"2026-12-27T08:01:00Z","seq":2,"replies":{"count":3}},
+            {"id":3,"room":1,"author":1,"md":"I do.","at":"2026-12-27T08:03:00Z","seq":3,"edited":true},
+            {"id":4,"room":1,"author":2,"kind":"event","html":"<b>Tomas Example</b> added Ada","at":"2026-12-28T08:00:00Z","seq":4},
+            {"id":5,"room":1,"author":3,"ai":true,"md":"@[Marta Example](user:1) the forecast:\n\n| Day | Rain |\n|---|---|\n| Tue | 10 % |\n| Wed | 80 % |","at":"2026-12-28T08:04:00Z","seq":5,"files":[{"id":1,"name":"forecast.pdf","size":240000,"url":"https://example.com/f"}]}]}""")
+        return Savy(object : Phone {
+            override val files = Folder(Path(at.path)); override val name = "Pixel"
+            override val vault = object : Vault { override fun get(name: String): String? = null; override fun put(name: String, value: String?) {} }
+            override fun browse(url: String) = true
+        }, Dispatchers.Default)
+    }
+
+    private fun walk(name: String, mode: String, letters: Float = 1f) {
+        val savy = savy(mode)
+        rule.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, letters)) { SavyApp(savy) } }
+        rule.onRoot().captureRoboImage("build/pictures/$name-rooms.png")
+        rule.onNodeWithText("🔥 Harvest").performClick(); rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/pictures/$name-room.png")
+        rule.onNodeWithTag("title").assertExists()
+    }
+
+    @Test fun mixed() = walk("mixed", "mixed")
+    @Test fun darkLarge() = walk("dark-large", "dark", 1.5f)
+    @Test fun companies() {
+        val savy = savy("light"); rule.setContent { SavyApp(savy) }; rule.onNodeWithTag("companies").performClick(); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/companies.png")
+    }
+}
