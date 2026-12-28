@@ -68,11 +68,12 @@ class KeyStoreVault(private val folder: File) : Vault {
         Cipher.getInstance(KIND).run { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, all, 0, 12)); updateAAD(name.encodeToByteArray()); doFinal(all, 12, all.size - 12).decodeToString() }
     }.getOrNull()
 
-    override fun put(name: String, value: String?) {
-        if (value == null) { file(name).delete(); return }
+    override fun put(name: String, value: String?): Unit = synchronized(KeyStoreVault) {
+        val at = file(name)
+        if (value == null) { at.delete(); return }
         val sealed = Cipher.getInstance(KIND).run { init(Cipher.ENCRYPT_MODE, key()); updateAAD(name.encodeToByteArray()); iv + doFinal(value.encodeToByteArray()) }
         val beside = File(folder, "new").apply { writeBytes(sealed) }
-        check(beside.renameTo(file(name)))
+        check(beside.renameTo(at))
     }
 
     private companion object { const val ALIAS = "savy"; const val KIND = "AES/GCM/NoPadding" }
