@@ -1,8 +1,10 @@
 package im.savy.app.account
 
 import im.savy.app.net.Site
+import im.savy.app.net.lenient
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -60,7 +62,7 @@ fun backFrom(link: String, attempt: Attempt?): Back {
 fun addressFrom(link: String): String? = if (link.startsWith("$ADD?")) query(link)["address"]?.let(::siteAddress) else null
 
 sealed interface SignedIn {
-    data class Yes(val cookie: String) : SignedIn
+    data class Yes(val cookie: String, val person: Me) : SignedIn
     data class No(val message: String) : SignedIn
 }
 
@@ -68,7 +70,8 @@ sealed interface SignedIn {
 suspend fun trade(site: Site, code: String, attempt: Attempt): SignedIn {
     val answer = site.open("app/token", buildJsonObject { put("code", code); put("verifier", attempt.verifier) })
     val cookie = runCatching { answer.data!!.jsonObject.getValue("cookie").jsonPrimitive.content }.getOrNull()
-    return if (answer.ok && !cookie.isNullOrEmpty()) SignedIn.Yes(cookie) else SignedIn.No(answer.message)
+    val person = runCatching { lenient.decodeFromJsonElement<Me>(answer.data!!.jsonObject.getValue("person")) }.getOrNull()
+    return if (answer.ok && !cookie.isNullOrEmpty() && person != null && person.id > 0) SignedIn.Yes(cookie, person) else SignedIn.No(answer.message)
 }
 
 internal fun query(link: String): Map<String, String> = link.substringAfter('?', "").substringBefore('#').split('&').filter { '=' in it }

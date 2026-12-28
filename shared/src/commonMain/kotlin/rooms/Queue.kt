@@ -7,6 +7,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -28,17 +29,34 @@ class Queue(private val site: Site, private val folder: Folder) {
     /** The phone is online again, or somebody opened the app: try now, do not wait the pause out. */
     fun wake() { knock.trySend(Unit) }
 
-    /** Runs while the company is there. [sent] gets each message as the CRM has it, before it leaves the queue. */
+    private val eyes = MutableStateFlow(false)
+    private val failing = MutableStateFlow(emptySet<String>())
+    /** Tried and not taken so far: the person may give them up. */
+    val stuck: StateFlow<Set<String>> = failing
+
+    /** Nobody looks at the app: what is on its way still goes, nothing is tried again until somebody does. */
+    fun seen(on: Boolean) { eyes.value = on; if (on) wake() }
+
+    /**
+     * Runs while the company is there. Of each room the oldest one goes; a refused one holds the later ones of its room back, so that they
+     * never overtake it, and a room that cannot take one now holds no other room up. [sent] gets each message as the CRM has it, before it
+     * leaves the queue.
+     */
     suspend fun run(sent: suspend (Message) -> Unit) {
         var pause = FIRST
         while (true) {
-            val next = all.value.firstOrNull { it.refused.isEmpty() }
-            if (next == null) { knock.receive(); pause = FIRST; continue }
-            when (val came = send(next)) {
-                is Came.There -> { sent(came.message); drop(next.key); pause = FIRST }
-                is Came.Refused -> { change { list -> list.map { if (it.key == next.key) it.copy(refused = came.why) else it } }; pause = FIRST }
-                Came.Later -> { if (withTimeoutOrNull(pause) { knock.receive() } != null) delay(FIRST / 4); pause = (pause * 2).coerceAtMost(LONGEST) }
+            val heads = all.value.distinctBy { it.room }.filter { it.refused.isEmpty() }
+            if (heads.isEmpty()) { knock.receive(); pause = FIRST; continue }
+            var moved = false
+            for (next in heads) when (val came = send(next)) {
+                is Came.There -> { sent(came.message); drop(next.key); moved = true }
+                is Came.Refused -> { change { list -> list.map { if (it.key == next.key) it.copy(refused = came.why) else it } }; moved = true }
+                Came.Later -> failing.update { it + next.key }
             }
+            if (moved) { pause = FIRST; continue }
+            eyes.first { it }
+            if (withTimeoutOrNull(pause) { knock.receive() } != null) delay(FIRST / 4)
+            pause = (pause * 2).coerceAtMost(LONGEST)
         }
     }
 
@@ -57,7 +75,7 @@ class Queue(private val site: Site, private val folder: Folder) {
         }
     }
 
-    private fun change(by: (List<Unsent>) -> List<Unsent>) { all.update(by); folder.save(FILE, all.value) }
+    private fun change(by: (List<Unsent>) -> List<Unsent>) { all.update(by); folder.save(FILE) { all.value }; failing.update { was -> was.filterTo(HashSet()) { key -> all.value.any { it.key == key } } } }
 
     private companion object { const val FILE = "unsent.json"; const val FIRST = 2_000L; const val LONGEST = 60_000L }
 }

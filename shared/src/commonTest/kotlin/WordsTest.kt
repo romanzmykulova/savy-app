@@ -1,5 +1,6 @@
 import im.savy.app.words.*
 import kotlin.test.*
+import kotlin.time.TimeSource
 
 class WordsTest {
     private fun String.runs() = spans(this).joinToString("") { s -> (if (s.bold) "B" else "") + (if (s.italic) "I" else "") + (if (s.struck) "S" else "") + (if (s.code) "C" else "") + (s.link?.let { "<$it>" } ?: "") + (s.mention?.let { "@${it.id}" } ?: "") + "[${s.text}]" }
@@ -28,6 +29,14 @@ class WordsTest {
 
     /** What was not closed stays as it was written, and ends. */
     @Test fun broken() { for (t in listOf("**", "`", "[a](", "@[x](user:", "```", "***a**", "|", "> ".repeat(50), "[".repeat(3000), "*a ".repeat(3000))) read(t); assertEquals("**a", plain("**a")) }
+
+    /** Written to freeze a phone or to burst its screen: anybody in a room could. */
+    @Test fun madeToHurt() {
+        val began = TimeSource.Monotonic.markNow()
+        for (t in listOf("# a" + " ".repeat(20_000) + "b", "[".repeat(20_000), "[a](".repeat(5_000), "@[".repeat(10_000), "* - ".repeat(5_000), "`a".repeat(10_000), "|a".repeat(3_000) + "\n|-|-|")) read(t)
+        assertTrue(began.elapsedNow().inWholeSeconds < 8, "${began.elapsedNow()}")
+        assertTrue(read("|a".repeat(3_000) + "\n|-|-|").single() is Block.Code); assertEquals("Title", (read("## Title ##")[0] as Block.Text).words.single().text)
+    }
 
     @Test fun sentences() = assertEquals("Marcus added “A & B”", sentence("<b>Marcus</b> added &#8220;A &amp; B&#8221;"))
 }

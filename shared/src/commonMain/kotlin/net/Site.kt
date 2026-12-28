@@ -67,6 +67,7 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
     /** With the word REST wants, a new one when there is none or it is over (12 hours); then the same call once more. */
     private suspend fun asked(how: HttpMethod, path: String, body: JsonElement?): Answer {
         if (session == null) return ask(how, path, body, null)
+        if (out.value) return Answer(401, null)
         val mine = session?.word.orEmpty().ifEmpty { word("") ?: return Answer(401, null) }
         val answer = ask(how, path, body, session)
         if (answer.status != 401 || out.value) return answer

@@ -35,7 +35,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -106,7 +105,6 @@ private fun shown(messages: List<Message>, unsent: List<Unsent>, freshAfter: Int
 fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: Int, back: () -> Unit, thread: (Int) -> Unit) {
     val words = LocalWords.current; val chat = space.chat; val scope = rememberCoroutineScope()
     val list by chat.list.collectAsState(); val columns by chat.columns.collectAsState(); val unsent by chat.queue.waiting.collectAsState(); val offline by chat.offline.collectAsState(); val seen by savy.isSeen.collectAsState()
-    DisposableEffect(Unit) { chat.open(room); if (root > 0) chat.open(room, root); onDispose { if (root > 0) chat.close(room, root) else chat.close(room) } }
     val about = list.rooms.firstOrNull { it.id == room }; val column = columns[room to root] ?: Messages(room, root)
     val me = company.about.person.id
     // Where the new ones begin stands still while the room is open.
@@ -114,7 +112,9 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     if (freshAfter < 0 && column.fresh) freshAfter = column.readTo
     val shown = remember(column.messages, unsent, freshAfter, me) { shown(column.messages, unsent.filter { it.room == room && it.root == root }, freshAfter, me) }
     val at = rememberLazyListState(); val below by remember { derivedStateOf { at.firstVisibleItemIndex > 2 } }
-    val newest = shown.firstOrNull()?.key; val lastId = column.messages.lastOrNull()?.id ?: 0
+    val newest = shown.firstOrNull()?.key; 
+    // One's own message may be here before what others wrote just before it: only what the column has reached counts as seen.
+    val lastId = column.messages.lastOrNull { it.seq <= column.seq }?.id ?: 0; val stuck by chat.queue.stuck.collectAsState()
     var placed by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(column.fresh, freshAfter) {
@@ -125,22 +125,22 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         placed = true
     }
     // A new one comes into sight for whoever reads the end; whoever reads further up is left alone.
-    LaunchedEffect(newest) { if (at.firstVisibleItemIndex <= 2 || shown.firstOrNull() is Shown.Waits) at.scrollToItem(0) }
-    LaunchedEffect(lastId, below, seen, column.fresh, offline) { if (seen && column.fresh && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
+    LaunchedEffect(newest) { if (placed && (at.firstVisibleItemIndex <= 2 || shown.firstOrNull() is Shown.Waits)) at.scrollToItem(0) }
+    LaunchedEffect(lastId, below, seen, column.fresh, offline, placed) { if (placed && seen && column.fresh && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
     val top by remember { derivedStateOf { (at.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= at.layoutInfo.totalItemsCount - 8 } }
-    LaunchedEffect(top, column.moreBefore, column.messages.firstOrNull()?.id, column.fresh) { if (top && column.moreBefore && column.fresh) chat.older(room, root) }
+    LaunchedEffect(top, column.moreBefore, column.messages.firstOrNull()?.id, column.fresh, offline) { if (top && column.moreBefore && column.fresh) chat.older(room, root) }
 
     Column(Modifier.fillMaxSize()) {
         Bar(if (root > 0) words.thread else about?.title.orEmpty(), if (root > 0) about?.title.orEmpty() else about?.let { if (it.direct && it.people <= 2) "" else words.people(it.people) }.orEmpty(), back)
         SignedOut(savy, space, company)
         if (offline) Line(words.offline)
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (shown.isEmpty()) Middle(if (column.fresh) words.noMessages else if (offline) "" else words.loading)
+            if (shown.isEmpty()) Middle(if (column.fresh) words.noMessages else if (about == null && !offline && list.rooms.isNotEmpty()) words.closed else if (offline) "" else words.loading)
             else LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("messages"), at, PaddingValues(horizontal = 12.dp, vertical = 10.dp), reverseLayout = true) {
                 items(shown, { it.key }, { it::class }) { one ->
                     when (one) {
                         is Shown.Said -> if (one.message.kind == "event") Event(sentence(one.message.html)) else Said(one.message, one.headed, one.message.author == me && !one.message.byAi, list.people, me, if (root == 0) ({ thread(if (one.message.root > 0) one.message.root else one.message.id) }) else null)
-                        is Shown.Waits -> Waits(one.message, { chat.queue.again(one.message.key) }, { chat.queue.drop(one.message.key) })
+                        is Shown.Waits -> Waits(one.message, one.message.key in stuck, { chat.queue.again(one.message.key) }, { chat.queue.drop(one.message.key) })
                         is Shown.Day -> Event(dayOf(one.date, words))
                         Shown.Fresh -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
@@ -203,15 +203,13 @@ private fun Said(m: Message, headed: Boolean, mine: Boolean, people: Map<Int, Pe
 private fun sizeOf(bytes: Long) = if (bytes < 1_000_000) "${(bytes + 999) / 1000} kB" else "${bytes / 1_000_000}.${bytes / 100_000 % 10} MB"
 
 @Composable
-private fun Waits(m: Unsent, again: () -> Unit, drop: () -> Unit) {
+private fun Waits(m: Unsent, stuck: Boolean, again: () -> Unit, drop: () -> Unit) {
     val words = LocalWords.current; val colours = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, start = 44.dp), horizontalAlignment = Alignment.End) {
         Surface(shape = RoundedCornerShape(14.dp), color = if (m.refused.isEmpty()) colours.primaryContainer else colours.errorContainer, contentColor = colours.onSurface) { Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Read(remember(m.text) { read(m.text) }, 0) } }
         if (m.refused.isEmpty()) Text("🕓", Modifier.padding(horizontal = 4.dp).semantics { contentDescription = words.waiting }, style = MaterialTheme.typography.bodySmall)
-        else {
-            Text(words.notSent(m.refused), Modifier.padding(4.dp), color = colours.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
-            Row { TextButton(drop) { Text(words.drop) }; TextButton(again) { Text(words.again) } }
-        }
+        else Text(words.notSent(m.refused), Modifier.padding(4.dp), color = colours.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
+        if (stuck || m.refused.isNotEmpty()) Row { TextButton(drop) { Text(words.drop) }; TextButton(again) { Text(words.again) } }
     }
 }
 

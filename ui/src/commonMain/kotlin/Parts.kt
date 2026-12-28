@@ -104,7 +104,8 @@ fun Read(blocks: List<Block>, me: Int, style: TextStyle = MaterialTheme.typograp
             is Block.Item -> Row(Modifier.padding(start = (block.level * 16).dp)) { Text(block.mark, Modifier.width(if (block.mark.length > 2) 30.dp else 20.dp), style = style); Text(styled(block.words, me), style = style) }
             is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(3.dp).fillMaxHeight().background(colours.outline)); Column(Modifier.padding(start = 10.dp)) { Read(block.blocks, me, style.copy(color = colours.onSurfaceVariant)) } }
             is Block.Code -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colours.background).horizontalScroll(rememberScrollState()).padding(10.dp)) {
-                Text(block.text, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, color = colours.onSurface)
+                // A line without an end is wider than a screen can be measured.
+                Text(remember(block) { block.text.split('\n').joinToString("\n") { line -> line.chunked(500).joinToString("\n") } }, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, color = colours.onSurface)
             }
             is Block.Table -> Table(block, me)
             Block.Rule -> HorizontalDivider()

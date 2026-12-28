@@ -16,7 +16,7 @@ data class Span(val text: String, val bold: Boolean = false, val italic: Boolean
 data class Mention(val id: Int)
 
 private val fence = Regex("^ {0,3}(`{3,}|~{3,})(.*)$")
-private val heading = Regex("^ {0,3}(#{1,6})\\s+(.*?)\\s*#*\\s*$")
+private val heading = Regex("^ {0,3}(#{1,6})\\s+(.*)$")
 private val item = Regex("^(\\s*)(?:([-*+])|(\\d{1,9})[.)])\\s+(.*)$")
 private val rule = Regex("^ {0,3}(?:(?:-\\s*){3,}|(?:\\*\\s*){3,}|(?:_\\s*){3,})$")
 private val quote = Regex("^ {0,3}> ?(.*)$")
@@ -38,7 +38,7 @@ private fun blocks(lines: List<String>, depth: Int): List<Block> {
                 out += Block.Code(code.joinToString("\n"))
             }
             line.isBlank() -> close()
-            heading.find(line) != null -> { close(); val m = heading.find(line)!!; out += Block.Text(spans(m.groupValues[2]), m.groupValues[1].length) }
+            heading.find(line) != null -> { close(); val m = heading.find(line)!!; out += Block.Text(spans(m.groupValues[2].trimEnd().trimEnd('#').trim()), m.groupValues[1].length) }
             rule.matches(line) -> { close(); out += Block.Rule }
             quote.find(line) != null && depth < 4 -> {
                 close(); val inside = ArrayList<String>()
@@ -52,9 +52,10 @@ private fun blocks(lines: List<String>, depth: Int): List<Block> {
                 out += Block.Item(spans(words.joinToString("\n")), item.groupValues[1].replace("\t", "    ").length.let { (it + 1) / 2 }.coerceAtMost(4), item.groupValues[3].ifEmpty { "•" }.let { if (it == "•") it else "$it." })
             }
             '|' in line && i + 1 < lines.size && '|' in lines[i + 1] && underTable.matches(lines[i + 1]) -> {
-                close(); val rows = arrayListOf(cells(line)); i += 2
+                close(); val from = i; val rows = arrayListOf(cells(line)); i += 2
                 while (i < lines.size && '|' in lines[i] && lines[i].isNotBlank()) rows += cells(lines[i++])
-                out += Block.Table(rows.map { row -> row.map(::spans) }); continue
+                // A table nobody can look at on a phone stays as it was written.
+                out += if (rows.maxOf { it.size } > 20 || rows.size > 200) Block.Code(lines.subList(from, i).joinToString("\n")) else Block.Table(rows.map { row -> row.map(::spans) }); continue
             }
             else -> open += line
         }
@@ -78,7 +79,7 @@ fun safe(address: String): String? = address.trim().takeIf { a -> listOf("https:
 fun spans(text: String): List<Span> = ArrayList<Span>().also { inline(text, Span(""), it, 0) }
 
 private fun inline(text: String, style: Span, out: MutableList<Span>, depth: Int) {
-    val plain = StringBuilder(); var i = 0
+    val plain = StringBuilder(); var i = 0; val lastLink = text.lastIndexOf("](")
     fun flush() { if (plain.isNotEmpty()) { out += style.copy(text = plain.toString()); plain.clear() } }
     while (i < text.length) {
         val c = text[i]
@@ -91,7 +92,7 @@ private fun inline(text: String, style: Span, out: MutableList<Span>, depth: Int
         }
         val who = if (c == '@') mention.find(text.substring(i, minOf(text.length, i + 400))) else null
         if (who != null) { flush(); out += style.copy(text = "@" + who.groupValues[1], mention = Mention(who.groupValues[2].toIntOrNull() ?: 0)); i += who.value.length; continue }
-        if ((c == '[' || (c == '!' && text.getOrNull(i + 1) == '[')) && style.link == null) {
+        if ((c == '[' || (c == '!' && text.getOrNull(i + 1) == '[')) && style.link == null && i < lastLink) {
             val from = if (c == '!') i + 1 else i
             val m = link.find(text.substring(from, minOf(text.length, from + 4000))); val to = m?.let { safe(it.groupValues[2]) }
             if (m != null) { flush(); if (depth < 6) inline(m.groupValues[1].ifEmpty { m.groupValues[2] }, style.copy(link = to), out, depth + 1); i = from + m.value.length; continue }

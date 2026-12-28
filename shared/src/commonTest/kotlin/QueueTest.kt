@@ -29,12 +29,39 @@ class QueueTest {
         Queue(site, folder).apply { add(Unsent("k1", 1, 0, "one", "")); add(Unsent("k2", 1, 0, "no", "")); add(Unsent("k3", 1, 0, "three", "")) }
         // The app was ended: another one finds them.
         val queue = Queue(site, folder); val sent = ArrayList<Int>()
-        val work = launch { queue.run { sent += it.id } }
-        queue.waiting.first { it.size == 1 }
+        queue.seen(true); val work = launch { queue.run { sent += it.id } }
+        queue.waiting.first { list -> list.any { it.refused.isNotEmpty() } }
         work.cancel()
-        assertEquals(listOf("k1", "k1", "k1", "k1", "k2", "k3"), asked.map { it.substringAfter("client_key\":\"").substringBefore('"') })
-        assertEquals(2, sent.size); assertEquals("The room is archived.", queue.waiting.value.single().refused)
-        assertEquals("k2", Queue(site, folder).waiting.value.single().key)
+        assertEquals(listOf("k1", "k1", "k1", "k1", "k2"), asked.map { it.substringAfter("client_key\":\"").substringBefore('"') })
+        assertEquals(1, sent.size); assertEquals(listOf("k2", "k3"), queue.waiting.value.map { it.key }, "a refused one is never overtaken"); assertEquals("The room is archived.", queue.waiting.value[0].refused)
+        assertEquals("k2", Queue(site, folder).waiting.value[0].key)
+    }
+
+    /** Many at once: the file ends as what is true. */
+    @Test fun theFileKeepsUp() = runTest {
+        val site = Site("https://crm.example.com", HttpClient(MockEngine { respond("") }))
+        repeat(20) { n ->
+            val queue = Queue(site, folder.inside("$n"))
+            (1..20).map { launch(kotlinx.coroutines.Dispatchers.Default) { queue.add(Unsent("$it", it, 0, "x", "")) } }.forEach { it.join() }
+            assertEquals(20, Queue(site, folder.inside("$n")).waiting.value.size)
+        }
+    }
+
+    /** An old message that changed comes with the changes: it must not hide that the ones between were never loaded. */
+    @Test fun noHoleBehindAnOldChange() = runTest {
+        val asked = ArrayList<String>()
+        val site = Site("https://crm.example.com", HttpClient(MockEngine { q ->
+            val path = q.url.encodedPathAndQuery.substringAfter("/crm/v1/"); asked += path
+            respond(when {
+                "changes" in path -> """{"data":{"messages":[{"id":10,"room":1,"seq":2001},{"id":1001,"room":1,"seq":2002}],"seq":2002,"people":[]}}"""
+                "before=951" in path -> """{"data":{"messages":[{"id":950,"room":1,"seq":950}],"seq":2002,"more_before":true}}"""
+                "messages" in path -> """{"data":{"messages":[{"id":951,"room":1,"seq":951},{"id":1000,"room":1,"seq":1000}],"seq":2000,"more_before":true}}"""
+                else -> """{"data":{"rooms":[{"id":1,"seq":2002}],"people":[]}}"""
+            })
+        }))
+        val chat = TeamChat(site, folder.inside("hole"), backgroundScope); chat.open(1); chat.columns.first { it[1 to 0]?.fresh == true }
+        chat.refresh(); chat.older(1)
+        assertEquals(listOf(950, 951, 1000, 1001), chat.columns.value.getValue(1 to 0).messages.map { it.id }, asked.toString())
     }
 
     @Test fun newerWordsWin() {

@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.intl.Locale
@@ -31,7 +32,10 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
     val company = space?.now?.collectAsState()?.value
     var path by rememberSaveable { mutableStateOf("") }
     fun go(place: String) { path = if (path.isEmpty()) place else "$path\n$place" }
-    fun back() { path = path.substringBeforeLast('\n', "") }
+    val places = rememberSaveableStateHolder()
+    fun back() { places.removeState("$open $path"); path = path.substringBeforeLast('\n', "") }
+    // A room under its thread stays open, so that the way back leads to the same place in it.
+    LaunchedEffect(space, path) { space?.chat?.show(path.split('\n').map { it.split('/') }.filter { it[0] == "room" || it[0] == "thread" }.flatMap { listOf(it[1].toInt() to 0, it[1].toInt() to (it.getOrNull(2)?.toInt() ?: 0)) }.toSet()) }
     // A page of a CRM handed its address over, or a company was added: the places before are nobody's any more.
     LaunchedEffect(offered) { if (offered.isNotEmpty()) path = "add" }
     LaunchedEffect(open, space) { if (path == "add" || path.endsWith("\nadd")) { if (space != null && offered.isEmpty()) path = "" } }
@@ -45,10 +49,10 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
                     space == null || company == null || place[0] == "add" -> AddCompanyScreen(savy, offered, back = if (space == null) null else ::back)
                     place[0] == "companies" -> CompaniesScreen(savy, spaces, open, ::back, chosen = { savy.open(it); path = "" }, add = { go("add") })
                     // The key is the company's: nothing of one is ever drawn in the place of another.
-                    place[0] == "room" || place[0] == "thread" -> key(company.address, path) {
-                        ColumnScreen(savy, space, company, place[1].toInt(), place.getOrNull(2)?.toInt() ?: 0, ::back) { root -> go("thread/${place[1]}/$root") }
+                    place[0] == "room" || place[0] == "thread" -> key(space, path) {
+                        places.SaveableStateProvider("$open $path") { ColumnScreen(savy, space, company, place[1].toInt(), place.getOrNull(2)?.toInt() ?: 0, ::back) { root -> go("thread/${place[1]}/$root") } }
                     }
-                    else -> key(company.address) { RoomsScreen(savy, space, company, companies = { go("companies") }, room = { go("room/$it") }) }
+                    else -> key(space) { RoomsScreen(savy, space, company, companies = { go("companies") }, room = { go("room/$it") }) }
                 }
             }
         }

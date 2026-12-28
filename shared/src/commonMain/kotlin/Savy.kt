@@ -24,7 +24,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -59,11 +60,12 @@ class Space(first: Company, private val files: Folder, cookie: String?, on: Coro
         try {
             site.get("app/me").read<About>()?.let { about -> company.update { it.copy(about = about) } }
             val today = Clock.System.now().epochSeconds / 86_400
-            if (files.load<Long>(RENEWED) != today && site.post("app/renew").ok) files.save(RENEWED, today)
+            if (files.load<Long>(RENEWED) != today && site.post("app/renew").ok) files.save(RENEWED) { today }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* as it was; asked again at the next return */ }
     }
 
-    internal fun end() { scope.cancel(); site.client.close() }
+    /** Nothing of it writes any more when this comes back. */
+    internal suspend fun end() { chat.seen(false); scope.coroutineContext[Job]!!.cancelAndJoin(); site.client.close() }
     private companion object { const val RENEWED = "renewed.json" }
 }
 
@@ -106,17 +108,22 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     init {
         val kept = phone.files.load<Kept>(FILE) ?: Kept()
         phoneLook.value = kept.asPhone
-        all.value = kept.companies.map { start(it, phone.vault.get(it.address)) }
         which.value = kept.open.ifEmpty { kept.companies.firstOrNull()?.address.orEmpty() }
+        all.value = kept.companies.map { start(it, phone.vault.get(it.address)) }
+        // Not before all are there: the first to be watched would write a list without the others.
+        all.value.forEach(::watch)
     }
 
+    /** What the phone kept of a company belongs to one person: for another one it goes before anything of it is read or sent. */
     private fun start(company: Company, cookie: String?): Space {
-        val space = Space(company, phone.files.inside(company.host), cookie, on)
-        space.scope.launch { space.now.collect { keep() } }
-        return space
+        val files = phone.files.inside(company.host); val person = company.about.person.id
+        if (files.load<Int>(OWNER) != person) { files.clear(); files.save(OWNER) { person } }
+        return Space(company, files, cookie, on)
     }
 
-    private fun keep() = phone.files.save(FILE, Kept(all.value.map { it.now.value }, which.value, phoneLook.value))
+    private fun watch(space: Space) { space.scope.launch { space.now.collect { keep() } } }
+
+    private fun keep() = phone.files.save(FILE) { Kept(all.value.map { it.now.value }, which.value, phoneLook.value) }
 
     /** The app came before somebody's eyes, or left them. */
     fun seen(on: Boolean) {
@@ -165,17 +172,15 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         val site = Site(back.address)
         val got = try { traded(site, back.code, away.attempt) } finally { site.client.close() }
         if (got is SignedIn.No) { going.value = Signing.Failed(got.message); return@withLock }
-        val cookie = (got as SignedIn.Yes).cookie
+        val (cookie, person) = got as SignedIn.Yes
         val old = all.value.firstOrNull { it.now.value.address == back.address }
         val fresh = Site(back.address).apply { session = SiteSession("$SESSION_COOKIE=$cookie") }
         val about = try { fresh.get("app/me").read<About>() } catch (e: CancellationException) { throw e } catch (_: Exception) { null } finally { fresh.client.close() }
         old?.end()
-        // Somebody else signed in at the same company: nothing of the one before stays.
-        if (old != null && about != null && old.now.value.about.person.id != about.person.id) phone.files.inside(old.now.value.host).clear()
         phone.vault.put(back.address, cookie)
-        val space = start(Company(back.address, away.name.ifEmpty { back.address.removePrefix("https://") }, about ?: old?.now?.value?.about ?: About()), cookie)
+        val space = start(Company(back.address, away.name.ifEmpty { back.address.removePrefix("https://") }, about ?: (old?.now?.value?.about ?: About()).copy(person = person)), cookie)
         all.update { list -> if (old == null) list + space else list.map { if (it === old) space else it } }
-        which.value = back.address; keep(); calm()
+        which.value = back.address; watch(space); keep(); calm()
         if (eyes.value) { space.chat.seen(true); if (about == null) space.scope.launch { space.ask() } }
     }
 
@@ -193,12 +198,13 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         all.update { list -> list.filter { it !== space } }
         if (which.value == address) which.value = all.value.firstOrNull()?.now?.value?.address.orEmpty()
         phone.vault.put(address, null); keep()
-        space.chat.seen(false)
+        val session = space.site.session
         scope.launch {
-            try { space.site.post("session/logout") } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-            space.end(); phone.files.inside(space.now.value.host).clear()
+            one.withLock { space.end(); if (all.value.none { it.now.value.address == address }) phone.files.inside(space.now.value.host).clear() }
+            val site = Site(address).also { it.session = session }
+            try { site.post("session/logout") } catch (e: CancellationException) { throw e } catch (_: Exception) { } finally { site.client.close() }
         }
     }
 
-    private companion object { const val FILE = "companies.json"; const val AWAY = "sign-in" }
+    private companion object { const val FILE = "companies.json"; const val AWAY = "sign-in"; const val OWNER = "owner.json" }
 }

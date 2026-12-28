@@ -61,7 +61,8 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
     // Back from the sign-in the keyboard of the address stood here.
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { keyboard?.hide() }
-    val rooms = remember(list) { list.rooms.filter { !it.archived }.sortedByDescending { it.lastAt.orEmpty() } }
+    val unsent by space.chat.queue.waiting.collectAsState()
+    val rooms = remember(list, unsent) { list.rooms.filter { r -> !r.archived || unsent.any { it.room == r.id } }.sortedByDescending { it.lastAt.orEmpty() } }
     // Something in another company: said on the way there.
     val elsewhere = spaces.filter { it !== space }.map { it.chat.list.collectAsState().value }.any { l -> l.rooms.any { it.calls > 0 } }
     Column(Modifier.fillMaxSize()) {
