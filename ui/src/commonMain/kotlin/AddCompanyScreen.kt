@@ -1,5 +1,6 @@
 package im.savy.app.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -63,6 +65,7 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
         "found" -> words.foundIt(about)
         else -> ""
     }
+    val focus = LocalFocusManager.current
     val answer = remember { BringIntoViewRequester() }
     // On a phone held sideways, or with large letters, the answer would stand below the edge.
     LaunchedEffect(said) { if (said.isNotEmpty()) answer.bringIntoView() }
@@ -75,13 +78,18 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
     }
 
     fun go() {
-        if (looking) return
+        if (looking || typed.isBlank()) return
+        // Or the keyboard covers the answer, and comes back with every turn of the phone.
+        focus.clearFocus()
         val address = siteAddress(typed)
         if (address == null) outcome = "no-address" else { outcome = ""; asked = address }
     }
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Held sideways every line counts.
+    val above = if (maxHeight < 480.dp) 12.dp else 48.dp
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp)) {
+        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = above)) {
             Text("Savy", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(8.dp))
             Text(words.addCompany, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
@@ -89,10 +97,10 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
             Text(words.addCompanyWhy, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(28.dp))
             OutlinedTextField(
-                typed, { typed = it; if (!looking) outcome = "" },
+                typed, { typed = it; outcome = "" },
                 Modifier.fillMaxWidth().testTag("address"),
                 label = { Text(words.address) }, placeholder = { Text(words.addressExample) },
-                singleLine = true, isError = wrong,
+                singleLine = true, isError = wrong, readOnly = looking,
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { go() }),
             )
@@ -104,5 +112,6 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
                 style = MaterialTheme.typography.bodyLarge, color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
     }
 }

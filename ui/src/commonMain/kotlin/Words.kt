@@ -33,7 +33,7 @@ val English = Words(
 
 val Czech = Words(
     addCompany = "Přidejte svou firmu",
-    addCompanyWhy = "Napište adresu, na které otevíráte své CRM. Stačí i zkopírovaný odkaz na kteroukoli jeho stránku.",
+    addCompanyWhy = "Napište adresu, na které otevíráte své CRM. Stačí i\u00a0zkopírovaný odkaz na kteroukoli jeho stránku.",
     address = "Adresa CRM",
     addressExample = "crm.example.com",
     goOn = "Pokračovat",
