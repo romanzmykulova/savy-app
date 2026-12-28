@@ -2,6 +2,7 @@ package im.savy.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,7 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -34,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -56,12 +58,15 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
     val words = LocalWords.current
     val list by space.chat.list.collectAsState(); val known by space.chat.known.collectAsState(); val offline by space.chat.offline.collectAsState()
     val spaces by savy.spaces.collectAsState()
+    // Back from the sign-in the keyboard of the address stood here.
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { keyboard?.hide() }
     val rooms = remember(list) { list.rooms.filter { !it.archived }.sortedByDescending { it.lastAt.orEmpty() } }
     // Something in another company: said on the way there.
     val elsewhere = spaces.filter { it !== space }.map { it.chat.list.collectAsState().value }.any { l -> l.rooms.any { it.calls > 0 } }
     Column(Modifier.fillMaxSize()) {
         Bar(words.teamChat, company.name, start = {
-            Box(Modifier.padding(end = 8.dp).size(48.dp).clickable(onClick = companies).semantics { contentDescription = words.switchCompany(company.name) }.testTag("companies"), Alignment.Center) {
+            Box(Modifier.padding(end = 8.dp).size(48.dp).clickable(remember { MutableInteractionSource() }, ripple(bounded = false, radius = 24.dp), onClick = companies).semantics { contentDescription = words.switchCompany(company.name) }.testTag("companies"), Alignment.Center) {
                 Face(company.name, 0, 40.dp, MaterialTheme.colorScheme.primary)
                 if (elsewhere) Box(Modifier.align(Alignment.TopEnd).size(12.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
             }
@@ -125,7 +130,7 @@ fun SignedOut(savy: Savy, space: Space, company: Company) {
 fun short(at: String, words: Words): String {
     val then = local(at) ?: return ""; val now = local(kotlin.time.Clock.System.now().toString())!!
     val days = now.date.toEpochDays() - then.date.toEpochDays()
-    return if (days == 0L) clock(then) else if (days == 1L) words.yesterday else words.date(then.date.day, then.date.month.ordinal + 1, then.date.year)
+    return if (days == 0L) clock(then) else if (days == 1L) words.yesterday else words.date(then.date.day, then.date.month.ordinal + 1, if (then.date.year == now.date.year) 0 else then.date.year)
 }
 
 fun clock(at: kotlinx.datetime.LocalDateTime) = "${at.hour}:${at.minute.toString().padStart(2, '0')}"

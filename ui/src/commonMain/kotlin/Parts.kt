@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -88,7 +89,8 @@ private val faces = listOf(0xFF2563EB, 0xFF7C3AED, 0xFFBE185D, 0xFFB45309, 0xFF1
 fun Face(name: String, id: Int, size: Dp = 40.dp, tint: Color? = null) {
     val letters = remember(name) { name.split(' ', ',').mapNotNull { it.firstOrNull(Char::isLetterOrDigit) }.take(2).joinToString("") { it.uppercase() }.ifEmpty { "?" } }
     Box(Modifier.size(size).clip(CircleShape).background(tint ?: faces[(id % faces.size + faces.size) % faces.size]).clearAndSetSemantics {}, Alignment.Center) {
-        Text(letters, color = Color.White, fontSize = (size.value * 0.36f).sp, lineHeight = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        // A light colour of a skin or a project carries dark letters.
+        Text(letters, color = if ((tint?.luminance() ?: 0f) > 0.3f) Color(0xFF0F172A) else Color.White, fontSize = (size.value * 0.36f).sp, lineHeight = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

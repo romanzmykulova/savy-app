@@ -92,7 +92,7 @@ def _():
 
 @step("signed out from the web, and in again")
 def _():
-    tap(tag="companies"); picture("14-companies"); tap(contains="Sign out"); picture("15-sure"); tap(tag="sign-out"); find(tag="address"); picture("16-out")
+    tap(tag="companies"); picture("14-companies"); tap(contains="Sign out"); picture("15-sure"); bottom = max((n for n in nodes() if n.get("text") == "Sign out"), key=lambda n: middle(n)[1]); shell("input tap %d %d" % middle(bottom)); find(tag="address"); picture("16-out")
     left = shell(f"find /data/data/{APP}/files -type f"); assert "room" not in left and "unsent" not in left, left
 
 

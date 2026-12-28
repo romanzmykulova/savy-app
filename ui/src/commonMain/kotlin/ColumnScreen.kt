@@ -171,25 +171,30 @@ private fun Said(m: Message, headed: Boolean, mine: Boolean, people: Map<Int, Pe
     val name = people[m.author]?.name.orEmpty().ifEmpty { words.somebody }
     Row(Modifier.fillMaxWidth().padding(top = if (headed) 10.dp else 2.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         if (!mine) Box(Modifier.width(44.dp)) { if (headed) Face(name, m.author, 36.dp) }
-        Column(Modifier.weight(1f, false).widthIn(max = 560.dp).padding(start = if (mine) 44.dp else 0.dp, end = if (mine) 0.dp else 20.dp), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+        Column(Modifier.weight(1f, false).widthIn(max = 560.dp).padding(start = if (mine) 20.dp else 0.dp), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
             if (headed) Row(Modifier.padding(bottom = 3.dp, start = 2.dp, end = 2.dp), verticalAlignment = Alignment.Bottom) {
                 if (!mine) Text(name + if (m.byAi) " 🤖" else "", Modifier.weight(1f, false).padding(end = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 local(m.at)?.let { Text(clock(it), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant) }
             }
             if (m.deleted) Text(words.deleted, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = colours.onSurfaceVariant)
             else {
-                if (m.md.isNotEmpty()) Surface(shape = RoundedCornerShape(14.dp), color = if (mine) colours.primaryContainer else colours.surfaceVariant, contentColor = colours.onSurface) {
+                val arrow: @Composable () -> Unit = {
+                    if (thread != null && (m.replies?.count ?: 0) == 0 && m.root == 0) Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = thread).semantics { contentDescription = words.reply }.testTag("reply"), Alignment.Center) { Text("↩", Modifier.clearAndSetSemantics {}, fontSize = 18.sp, color = colours.onSurfaceVariant) }
+                }
+                if (m.md.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (mine) arrow()
+                    Surface(Modifier.weight(1f, false), shape = RoundedCornerShape(14.dp), color = if (mine) colours.primaryContainer else colours.surfaceVariant, contentColor = colours.onSurface) {
                     SelectionContainer { Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Read(remember(m.id, m.seq, m.md) { read(m.md) }, me) } }
+                    }
+                    if (!mine) arrow()
                 }
                 for (file in m.files) Text("📎 ${file.name} · ${sizeOf(file.size)}", Modifier.padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(colours.surfaceVariant).clickable { safe(file.url)?.let { runCatching { links.openUri(it) } } }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyMedium)
                 if (m.edited) Text(words.edited, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
                 for (job in m.jobs) Text("🤖 ${people[job.agent]?.name.orEmpty().ifEmpty { words.somebody }} ${words.job[job.state].orEmpty()}${if (job.title.isEmpty()) "" else ": ${job.title}"}", Modifier.padding(4.dp), style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant)
             }
             val replies = m.replies?.count ?: 0
-            if (thread != null && (!m.deleted || replies > 0)) {
-                val inThread = m.root > 0
-                Text(if (replies > 0) "💬 ${words.replies(replies)}" else if (inThread) "💬 ${words.thread}" else "↩", Modifier.widthIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = thread).heightIn(min = if (replies > 0 || inThread) 44.dp else 36.dp).padding(horizontal = 10.dp, vertical = if (replies > 0 || inThread) 11.dp else 5.dp).semantics { if (replies == 0 && !inThread) contentDescription = words.reply }.testTag("thread"),
-                    fontSize = if (replies > 0 || inThread) 14.sp else 18.sp, fontWeight = FontWeight.Medium, color = if (replies > 0 || inThread) colours.onPrimaryContainer else colours.onSurfaceVariant)
+            if (thread != null && (replies > 0 || (m.root > 0 && !m.deleted))) {
+                Text(if (replies > 0) "💬 ${words.replies(replies)}" else "💬 ${words.thread}", Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = thread).heightIn(min = 44.dp).padding(horizontal = 10.dp, vertical = 11.dp).testTag("thread"), style = MaterialTheme.typography.labelLarge, color = colours.onPrimaryContainer)
             }
         }
     }
