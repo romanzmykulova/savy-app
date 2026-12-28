@@ -16,6 +16,6 @@ iosApp/on-a-mac.sh use                       # on a Mac: the iPhone app in the s
 git config core.hooksPath tools/hooks        # once after cloning, before anything is pushed
 ```
 
-A push to `main` builds both apps and runs the tests. A push to `e2e` lets an Android emulator use the app, a push to `e2e-ios` an iPhone simulator; pictures and verdicts come to the branches `ci-android` and `ci-ios`.
+A push to `main` builds the Android app, compiles the iPhone app's Kotlin and runs the tests. A push to `e2e` lets an Android emulator use the app, a push to `e2e-ios` an iPhone simulator; pictures and verdicts come to the branches `ci-android` and `ci-ios`.
 
 Public to read; all rights reserved.
