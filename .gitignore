@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+.idea/
+*.iml
+.DS_Store
+local.properties
+build/
+*.apk
+*.aab
+*.keystore
+*.p12
+!/androidApp/debug.p12
+iosApp/*.xcodeproj
+iosApp/App/Info.plist
+__pycache__/
