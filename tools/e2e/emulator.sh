@@ -2,6 +2,7 @@
 # Starts an Android with Google's services on a GitHub machine and waits until it can be used. usage: emulator.sh [api]
 set -euo pipefail
 image="system-images;android-${1:-34};google_apis;x86_64"; sdk=$ANDROID_HOME/cmdline-tools/latest/bin
+export PATH=$ANDROID_HOME/platform-tools:$PATH; echo "$ANDROID_HOME/platform-tools" >> "${GITHUB_PATH:-/dev/null}"
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
 (yes || true) | "$sdk/sdkmanager" --install "$image" emulator platform-tools >/dev/null

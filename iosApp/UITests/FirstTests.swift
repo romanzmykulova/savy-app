@@ -3,7 +3,7 @@ import XCTest
 /** Uses the app as a person does; pictures and verdicts go to a folder of the Mac. */
 final class FirstTests: XCTestCase {
     let app = XCUIApplication()
-    let dir = "/tmp/said/ios"
+    let dir = "/tmp/said"
     override func setUp() { continueAfterFailure = false }
 
     func picture(_ name: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(name).png")) }

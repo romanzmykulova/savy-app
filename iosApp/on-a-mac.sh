@@ -2,7 +2,7 @@
 # On a Mac of GitHub: builds the app, opens it in the iPhone simulator and uses it. What it saw is in $OUT.
 # usage: on-a-mac.sh build | use
 set -uo pipefail
-cd "$(dirname "$0")/.."; OUT=${OUT:-/tmp/said/ios}; mkdir -p "$OUT"; t0=$(date +%s); red=0
+cd "$(dirname "$0")/.."; OUT=${OUT:-/tmp/said}; mkdir -p "$OUT"; t0=$(date +%s); red=0
 part() { local n=$1; shift; if "$@" > "$OUT/$n.log" 2>&1; then echo "PASS $n $(( $(date +%s)-t0 )) s"; else red=1; echo "FAIL $n $(( $(date +%s)-t0 )) s"; grep -E '(^|[^a-z])e: |error:|Undefined|went wrong|FAILED|\*\* ' "$OUT/$n.log" | sort -u | head -20 | cut -c1-300; false; fi | tee -a "$OUT/result.txt"; [ "${PIPESTATUS[0]}" = 0 ] || red=1; }
 end() { [ $red = 0 ] && find "$OUT" -name '*.log' -delete || for l in "$OUT"/*.log; do tail -c 60000 "$l" > "$l.x"; mv "$l.x" "$l"; done; exit $red; }
 part framework ./gradlew --no-daemon -q :ui:linkDebugFrameworkIosSimulatorArm64; [ $red = 0 ] || end
