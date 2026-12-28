@@ -28,9 +28,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -66,9 +68,8 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
         else -> ""
     }
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val answer = remember { BringIntoViewRequester() }
-    // On a phone held sideways, or with large letters, the answer would stand below the edge.
-    LaunchedEffect(said) { if (said.isNotEmpty()) answer.bringIntoView() }
     LaunchedEffect(asked) {
         if (asked.isEmpty()) return@LaunchedEffect
         val found = look(asked)
@@ -80,15 +81,17 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
     fun go() {
         if (looking || typed.isBlank()) return
         // Or the keyboard covers the answer, and comes back with every turn of the phone.
-        focus.clearFocus()
+        focus.clearFocus(); keyboard?.hide()
         val address = siteAddress(typed)
         if (address == null) outcome = "no-address" else { outcome = ""; asked = address }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+    // Again when the room changes: the keyboard comes, the phone is turned.
+    LaunchedEffect(said, maxHeight) { if (said.isNotEmpty()) { withFrameNanos {}; withFrameNanos {}; answer.bringIntoView() } }
     // Held sideways every line counts.
     val above = if (maxHeight < 480.dp) 12.dp else 48.dp
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = above)) {
             Text("Savy", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(8.dp))
@@ -104,13 +107,14 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { go() }),
             )
-            Spacer(Modifier.height(16.dp))
-            Button({ go() }, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("continue"), enabled = !looking && typed.isNotBlank()) { Text(words.goOn, style = MaterialTheme.typography.titleMedium) }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
+            // Under the field, not under the button: there it is in sight also above a keyboard. Always there, or it would not be read aloud.
             Text(
                 said, Modifier.fillMaxWidth().bringIntoViewRequester(answer).testTag("said").semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyLarge, color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.height(8.dp))
+            Button({ go() }, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("continue"), enabled = !looking && typed.isNotBlank()) { Text(words.goOn, style = MaterialTheme.typography.titleMedium) }
         }
     }
     }

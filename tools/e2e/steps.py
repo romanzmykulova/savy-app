@@ -134,7 +134,7 @@ def _():
         def read_after(side):
             turn(side); hide_keyboard(); return text_of("said")
         seen = [read_after(1)]; picture("11-looking-sideways"); assert wide(), "did not turn"
-        seen.append(read_after(0)); look_slowly(); hide_keyboard(); seen.append(read_after(3)); seen.append(read_after(0))
+        seen.append(read_after(0)); seen.append(read_after(3)); seen.append(read_after(0))
         said, after = answered("does not answer"); picture("12-after-turns")
         look_slowly(); shell("cmd uimode night yes"); time.sleep(2); picture("13-looking-dark")
         shell(f"cmd locale set-app-locales {APP} --locales cs-CZ"); find(tag="said", contains="Hledám CRM", seconds=8); picture("14-looking-czech")
@@ -245,6 +245,8 @@ def _():
             for tag in ("address", "continue", "said"):
                 n = by_tag(tag)
                 if tag == "said" and when != "answer": continue
+                # Sideways the keyboard leaves room for the field alone, and has a Go of its own; an answer must be in sight.
+                if (tag == "continue" and (side or when == "answer")) or (tag == "address" and when == "answer"): continue
                 if n is None: bad.append(f"{name} {when}: {tag} not in sight"); continue
                 a, b, c, d = box(n); out.append(f"{name} {when} {tag} {b}-{d} kbd {top}")
                 if d > top or d - b < 40: bad.append(f"{name} {when}: {tag} {b}-{d}, keyboard from {top}")
