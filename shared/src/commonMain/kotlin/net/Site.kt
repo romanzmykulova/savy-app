@@ -4,7 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.header
-import io.ktor.client.request.request
+import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
@@ -42,21 +42,21 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
     suspend fun post(path: String, body: JsonElement = JsonObject(emptyMap())): Answer = ask(HttpMethod.Post, path, body)
 
     private suspend fun ask(how: HttpMethod, path: String, body: JsonElement?): Answer {
-        val response = client.request("$address/wp-json/crm/v1/$path") {
+        // Read while it comes: a finished request would first take in the whole answer, however large.
+        return client.prepareRequest("$address/wp-json/crm/v1/$path") {
             method = how
             header(HttpHeaders.Accept, "application/json")
             session?.let { header(HttpHeaders.Cookie, it.cookie); if (it.word.isNotEmpty()) header("X-CRM-Session", it.word) }
             if (body != null) setBody(TextContent(body.toString(), ContentType.Application.Json))
-        }
-        return Answer(response.status.value, read(response), response.headers.getAll(HttpHeaders.SetCookie).orEmpty())
+        }.execute { Answer(it.status.value, read(it), it.headers.getAll(HttpHeaders.SetCookie).orEmpty()) }
     }
 
     private suspend fun read(response: HttpResponse): JsonElement? {
-        val text = response.bodyAsChannel().readBuffer(MOST_BYTES.toInt()).readByteArray().decodeToString()
+        val text = response.bodyAsChannel().readBuffer(MOST_BYTES).readByteArray().decodeToString()
         return runCatching { lenient.parseToJsonElement(text) }.getOrNull()?.takeIf { it is JsonObject }
     }
 
-    private companion object { const val MOST_BYTES = 16L * 1024 * 1024 }
+    private companion object { const val MOST_BYTES = 8 * 1024 * 1024 }
 }
 
 /** No redirect is followed: a session goes to the address the person chose and to no other. */

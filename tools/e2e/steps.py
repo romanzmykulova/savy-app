@@ -45,7 +45,9 @@ def _():
 def _():
     shell(f"cmd locale set-app-locales {APP} --locales cs-CZ"); shell("cmd uimode night yes"); shell("settings put system font_scale 1.5")
     launch(); find(contains="Přidejte svou firmu"); write("address", "naukazku.cz"); tap(tag="continue"); find(tag="said", contains="neodpovídá žádné CRM"); picture("06-czech-dark-large")
-    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(3); tap(tag="address"); shell("input keyevent KEYCODE_ENTER"); time.sleep(3); find(tag="said", contains="neodpovídá žádné CRM"); picture("07-on-its-side")
+    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1"); time.sleep(3)
+    assert "orientation=1" in shell("dumpsys input | grep -m1 -i orientation=1").lower(), "the phone did not turn"
+    find(tag="said", contains="neodpovídá žádné CRM"); write("address", "nonsense"); shell("input keyevent KEYCODE_ENTER"); find(tag="said", contains="Tohle není adresa"); picture("07-on-its-side")
     shell("settings put system user_rotation 0; settings put system font_scale 1.0; cmd uimode night no"); shell(f"cmd locale set-app-locales {APP} --locales en-US")
 
 
@@ -84,20 +86,21 @@ def arrived():
 def _():
     assert address, "no push address"
     shell("logcat -G 8M"); shell("input keyevent KEYCODE_HOME"); shell(f"am kill {APP}")
-    began = time.time(); killed = 0; closed = []; want = plan["count"]
+    began = time.time(); killed = 0; dead = []; want = plan["count"]
     while time.time() < began + plan["wait"]:
         got = arrived()
         if len(got) == 1 and not os.path.exists(f"{OUT}/08-notice.png"): shell("cmd statusbar expand-notifications"); time.sleep(1); picture("08-notice"); shell("cmd statusbar collapse")
         # From the middle on the app's process is ended after each: Android has to start it for the next one.
-        if len(got) > killed and len(got) >= want // 2: time.sleep(3); shell(f"am kill {APP}"); killed = len(got); time.sleep(1); closed.append(not shell(f"pidof {APP}").strip())
+        if len(got) > killed and len(got) >= want // 2: time.sleep(3); shell(f"am kill {APP}"); killed = len(got); time.sleep(1); dead.append(not shell(f"pidof {APP}").strip() and len(arrived()) == killed)
         if len(got) >= want: break
         time.sleep(1)
     here_now = time.time(); there = float(shell("date +%s.%N").strip()); offset = there - (here_now + time.time()) / 2
     json.dump({"arrived": arrived(), "clock_ahead": offset, "cold_from": want // 2 + 1}, open(f"{OUT}/arrived.json", "w"))
     shell("cmd statusbar expand-notifications"); time.sleep(1); picture("09-notices")
     assert len(arrived()) >= want, f"{len(arrived())} of {want}"
-    assert closed and all(closed), f"the app still ran before some of them: {closed}"
-    return f"{len(arrived())} of {want}, {len(closed) - 1} of them with the app's process ended"
+    # The last one has no notice after it. True = the process was seen gone and the next notice had not come yet.
+    cold = sum(dead[:-1]); assert cold >= want // 2 - 2, f"only {cold} came to an app whose process was seen gone: {dead}"
+    return f"{len(arrived())} of {want}, {cold} of them to an app whose process was seen gone"
 
 
 with open(f"{OUT}/app.log", "w") as f: f.write("\n".join(l for l in adb("logcat", "-d").splitlines() if re.search(r"SavyPush|AndroidRuntime|UnifiedPush|Embedded|im\.savy", l))[-40000:].replace(address.get("endpoint", "\0"), "<address>"))

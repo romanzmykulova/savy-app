@@ -20,8 +20,8 @@ sealed interface FromVoice {
     @Serializable data class Heard(val text: String, @SerialName("message_id") val messageId: Long? = null) : FromVoice
     /** One sentence of the answer [id]; its sound follows. */
     @Serializable data class Say(val id: Long, val text: String, val kind: String = "answer") : FromVoice
-    /** A value to be answered with yes or no; null = none any more. */
-    @Serializable data class Ask(val id: Long = 0, val value: String? = null) : FromVoice
+    /** A value to be answered with yes or no; none any more = an empty [value]. */
+    @Serializable data class Ask(val id: Long = 0, val value: String = "") : FromVoice
     @Serializable data class Said(val id: Long) : FromVoice
     @Serializable data class Cut(val id: Long, @SerialName("heard_text") val heardText: String = "", @SerialName("message_id") val messageId: Long? = null) : FromVoice
     @Serializable data class Waiting(val n: Int = 0, val title: String = "") : FromVoice

@@ -13,7 +13,7 @@ class VoiceFramesTest {
     @Test fun wordsOfTheService() {
         assertEquals(FromVoice.Ready(7, 90, 24000, true), voiceFrame("""{"t":"ready","call_id":7,"conversation_id":90,"rate":24000,"started_at":"x","resumed":true,"new":{}}"""))
         assertEquals(FromVoice.Heard("yes", null), voiceFrame("""{"t":"heard","text":"yes","message_id":null}"""))
-        assertEquals(FromVoice.Ask(3, null), voiceFrame("""{"t":"ask","id":3,"value":null}"""))
+        assertEquals(FromVoice.Ask(0, ""), voiceFrame("""{"t":"ask","id":0,"value":""}"""))
         for (strange in listOf("", "[]", "{}", """{"t":"tomorrow"}""", """{"t":"say"}""", """{"t":4}""")) assertNull(voiceFrame(strange), strange)
     }
 

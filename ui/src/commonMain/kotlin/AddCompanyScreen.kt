@@ -25,7 +25,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,39 +42,42 @@ import im.savy.app.account.Found
 import im.savy.app.account.lookAt
 import im.savy.app.account.siteAddress
 import im.savy.app.net.Site
-import kotlinx.coroutines.launch
 
 /** The first thing anybody sees: where is your CRM? */
 @Composable
 fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address).let { site -> try { lookAt(site) } finally { site.client.close() } } }) {
     val words = LocalWords.current
-    val scope = rememberCoroutineScope()
     var typed by rememberSaveable { mutableStateOf("") }
-    var said by rememberSaveable { mutableStateOf("") }
-    var wrong by rememberSaveable { mutableStateOf(false) }
-    var looking by remember { mutableStateOf(false) }
+    // What came of it by its name, so that a turned phone and another language draw it anew.
+    var outcome by rememberSaveable { mutableStateOf("") }
+    var about by rememberSaveable { mutableStateOf("") }
+    // The address being looked at; a screen that was made anew meanwhile looks again.
+    var asked by rememberSaveable { mutableStateOf("") }
+    val looking = asked.isNotEmpty()
+    val wrong = !looking && outcome.isNotEmpty() && outcome != "found"
+    val said = if (looking) words.looking else when (outcome) {
+        "no-address" -> words.noAddress
+        "not-for-app" -> words.notForApp(about)
+        "no-crm" -> words.noCrm(about)
+        "no-answer" -> words.noAnswer(about)
+        "found" -> words.foundIt(about)
+        else -> ""
+    }
     val answer = remember { BringIntoViewRequester() }
     // On a phone held sideways, or with large letters, the answer would stand below the edge.
     LaunchedEffect(said) { if (said.isNotEmpty()) answer.bringIntoView() }
+    LaunchedEffect(asked) {
+        if (asked.isEmpty()) return@LaunchedEffect
+        val found = look(asked)
+        about = (found as? Found.Crm)?.hello?.name.orEmpty().ifBlank { asked.removePrefix("https://") }
+        outcome = when (found) { is Found.Crm -> "found"; Found.NotForApp -> "not-for-app"; Found.NoCrm -> "no-crm"; Found.NoAnswer -> "no-answer" }
+        asked = ""
+    }
 
     fun go() {
         if (looking) return
         val address = siteAddress(typed)
-        if (address == null) { said = words.noAddress; wrong = true; return }
-        val host = address.removePrefix("https://")
-        looking = true; wrong = false; said = words.looking
-        scope.launch {
-            try {
-                val found = look(address)
-                wrong = found !is Found.Crm
-                said = when (found) {
-                    is Found.Crm -> words.foundIt(found.hello.name.ifBlank { host })
-                    Found.NotForApp -> words.notForApp(host)
-                    Found.NoCrm -> words.noCrm(host)
-                    Found.NoAnswer -> words.noAnswer(host)
-                }
-            } finally { looking = false }
-        }
+        if (address == null) outcome = "no-address" else { outcome = ""; asked = address }
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -87,7 +89,7 @@ fun AddCompanyScreen(look: suspend (String) -> Found = { address -> Site(address
             Text(words.addCompanyWhy, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(28.dp))
             OutlinedTextField(
-                typed, { typed = it; if (wrong) { wrong = false; said = "" } },
+                typed, { typed = it; if (!looking) outcome = "" },
                 Modifier.fillMaxWidth().testTag("address"),
                 label = { Text(words.address) }, placeholder = { Text(words.addressExample) },
                 singleLine = true, isError = wrong,
