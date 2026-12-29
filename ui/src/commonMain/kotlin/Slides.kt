@@ -5,10 +5,12 @@ package im.savy.app.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -29,7 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.PredictiveBackHandler
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -60,8 +69,18 @@ fun Slides(at: SeekableTransitionState<Place>, now: Place, back: () -> Unit, dra
         // Let go before the end: the page comes back.
         else if (at.targetState != now) animate(at.fraction, 0f, animationSpec = tween((at.fraction * LONG).toInt())) { value, _ -> launch { if (value > 0f) at.seekTo(value) else at.snapTo(now) } }
     }
-    pages.AnimatedContent(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer), transitionSpec = { moves(held != null) }) { place ->
-        Box(Modifier.fillMaxSize().shadow(if (pages.currentState != pages.targetState) 12.dp else 0.dp).background(MaterialTheme.colorScheme.background)) { draw(place) }
+    // While a page moves it takes no press: the second tap of a quick finger was meant for what stood there before.
+    val moving = pages.currentState != pages.targetState
+    val deaf = if (moving) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } } else Modifier
+    pages.AnimatedContent(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer).then(deaf), transitionSpec = { moves(held != null) }) { place ->
+        val under = moving && place.path.length < maxOf(pages.currentState.path.length, pages.targetState.path.length)
+        val away by transition.animateFloat({ tween(LONG, easing = if (held != null) LinearEasing else swift) }) { if (it == EnterExitState.Visible) 0f else 1f }
+        // Drawn over and beside the page, as plain rectangles: a page half seen through, or a shadow of the system's, costs a slow phone every second picture.
+        Box(Modifier.fillMaxSize().drawWithContent {
+            if (moving && !under) { val wide = 14.dp.toPx(); translate(-wide) { drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)), 0f, wide), size = Size(wide, size.height)) } }
+            drawContent()
+            if (under && away > 0f) drawRect(Color.Black, alpha = 0.22f * away)
+        }.background(MaterialTheme.colorScheme.background)) { draw(place) }
     }
 }
 
@@ -69,9 +88,9 @@ private fun AnimatedContentTransitionScope<Place>.moves(held: Boolean): ContentT
     val from = initialState; val to = targetState; val ease = if (held) LinearEasing else swift
     return when {
         to.company == from.company && to.path.length > from.path.length && to.path.startsWith(from.path) ->
-            (slideInHorizontally(tween(LONG, easing = ease)) { it } togetherWith slideOutHorizontally(tween(LONG, easing = ease)) { -it / 4 } + fadeOut(tween(LONG), 0.6f)).apply { targetContentZIndex = to.path.length.toFloat() }
+            (slideInHorizontally(tween(LONG, easing = ease)) { it } togetherWith slideOutHorizontally(tween(LONG, easing = ease)) { -it / 4 }).apply { targetContentZIndex = to.path.length.toFloat() }
         to.path.length < from.path.length && from.path.startsWith(to.path) ->
-            (slideInHorizontally(tween(LONG, easing = ease)) { -it / 4 } + fadeIn(tween(LONG), 0.6f) togetherWith slideOutHorizontally(tween(LONG, easing = ease)) { it }).apply { targetContentZIndex = to.path.length.toFloat() }
+            (slideInHorizontally(tween(LONG, easing = ease)) { -it / 4 } togetherWith slideOutHorizontally(tween(LONG, easing = ease)) { it }).apply { targetContentZIndex = to.path.length.toFloat() }
         // A notice, another organization, signed in or out: no way leads there that a slide could show.
         else -> fadeIn(tween(160)) togetherWith fadeOut(tween(120))
     }

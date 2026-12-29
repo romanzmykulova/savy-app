@@ -78,7 +78,8 @@ fun ColorScheme.mine(dark: Boolean): ColorScheme = if (dark) {
 /** How far two colours stand apart (WCAG): 4.5 is what small letters need. */
 private fun apart(a: Color, b: Color): Float { val x = a.luminance() + 0.05f; val y = b.luminance() + 0.05f; return if (x > y) x / y else y / x }
 
-val LocalDark = staticCompositionLocalOf { false }
+/** What one's own messages are drawn in, worked out once for a skin. */
+val LocalMine = staticCompositionLocalOf<ColorScheme?> { null }
 
 /** The look of the bar on top: dark over a light page where the person has "mixed". */
 val LocalBar = staticCompositionLocalOf<ColorScheme?> { null }
@@ -90,5 +91,5 @@ fun SavyTheme(colours: Colours = Colours(), asPhone: Boolean = false, isDark: Bo
     val page = remember(colours, dark) { Look(if (dark) colours.dark else colours.light, dark) }
     val bar = remember(colours, page) { if (!asPhone && colours.mode == "mixed") Look(colours.dark, true) else page }
     PhoneBar(bar.dark, page.dark)
-    CompositionLocalProvider(LocalBar provides bar.scheme, LocalDark provides page.dark) { MaterialTheme(page.scheme, typography = letters, content = content) }
+    CompositionLocalProvider(LocalBar provides bar.scheme, LocalMine provides remember(page) { page.scheme.mine(page.dark) }) { MaterialTheme(page.scheme, typography = letters, content = content) }
 }

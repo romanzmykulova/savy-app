@@ -37,10 +37,13 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
     fun go(place: String) { path = if (path.isEmpty()) place else "$path\n$place" }
     val places = rememberSaveableStateHolder()
     val now = Place(open, path); val at = remember { SeekableTransitionState(now) }
-    // Left by the way back: what was remembered of a page goes once it is off the screen, not while it still slides.
-    val left = remember { mutableListOf<Place>() }; val drawnNow = remember { mutableStateListOf<Place>() }
-    fun back() { left += now; path = path.substringBeforeLast('\n', "") }
-    LaunchedEffect(drawnNow.toList(), now) { left.filter { it !in drawnNow && it != now }.forEach { places.removeState("${it.company} ${it.path}"); left -= it } }
+    // Left: what was remembered of a page goes once it is off the screen, and only if the person is not on it or over it again. The lists stay as they were.
+    val known = remember { mutableSetOf<Place>() }; val drawnNow = remember { mutableStateListOf<Place>() }
+    fun back() { path = path.substringBeforeLast('\n', "") }
+    LaunchedEffect(drawnNow.toList(), now) {
+        known += drawnNow
+        known.filter { it.path.isNotEmpty() && it !in drawnNow && !(it.company == now.company && "${now.path}\n".startsWith("${it.path}\n")) }.forEach { places.removeState("${it.company} ${it.path}"); known -= it }
+    }
     fun columns(of: String) = of.split('\n').map { it.split('/') }.filter { it[0] == "room" || it[0] == "thread" }.flatMap { listOf(it[1].toInt() to 0, it[1].toInt() to (it.getOrNull(2)?.toInt() ?: 0)) }.toSet()
     // A room under its thread stays open, so that the way back leads to the same place in it; one that slides, in or out, keeps its words until it is gone.
     LaunchedEffect(space, path, drawnNow.toList()) { val here = columns(path); space?.chat?.show(drawnNow.filter { it.company == open }.flatMap { columns(it.path) }.toSet() - here + here) }
@@ -63,20 +66,18 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
                     DisposableEffect(drawn) { drawnNow += drawn; onDispose { drawnNow -= drawn } }
                     // Only the page one is on obeys: not the one that leaves, nor the one a finger looks under.
                     val on = drawn == now; val away = { if (on) back() }
-                    CompositionLocalProvider(LocalSpace provides there) {
+                    // Names, not the objects: what is remembered under them outlives the process. The organization's too: nothing of one is ever drawn in the place of another.
+                    CompositionLocalProvider(LocalSpace provides there) { places.SaveableStateProvider("${drawn.company} ${drawn.path}") {
                         when {
                             // Signed out while its page still leaves.
                             there == null && !on -> {}
                             there == null || its == null || place[0] == "add" -> AddCompanyScreen(savy, offered, back = if (space == null) null else away)
                             place[0] == "companies" -> CompaniesScreen(savy, spaces, open, away, chosen = { if (on) { savy.open(it); path = "" } }, notices = { if (on) { savy.open(it); go("notices") } }, add = { if (on) go("add") })
                             place[0] == "notices" -> NoticesScreen(savy, there, its, away)
-                            // Names, not the objects: what is remembered under them outlives the process. The organization's too: nothing of one is ever drawn in the place of another.
-                            place[0] == "room" || place[0] == "thread" -> places.SaveableStateProvider("${drawn.company} ${drawn.path}") {
-                                ColumnScreen(savy, there, its, place[1].toInt(), place.getOrNull(2)?.toInt() ?: 0, on, away) { root -> if (on) go("thread/${place[1]}/$root") }
-                            }
+                            place[0] == "room" || place[0] == "thread" -> ColumnScreen(savy, there, its, place[1].toInt(), place.getOrNull(2)?.toInt() ?: 0, on, away) { root -> if (on) go("thread/${place[1]}/$root") }
                             else -> RoomsScreen(savy, there, its, companies = { if (on) go("companies") }, room = { if (on) go("room/$it") })
                         }
-                    }
+                    } }
                 }
             }
         }

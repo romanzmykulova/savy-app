@@ -31,6 +31,8 @@ class Queue(private val site: Site, private val folder: Folder) {
         val gone = all.value.firstOrNull { it.key == key }
         change { list -> list.filter { it.key != key } }
         gone?.files?.forEach { erase(it) }
+        // What stood behind it in its room may go now.
+        wake()
     }
     fun again(key: String) { change { list -> list.map { if (it.key == key) it.copy(refused = "") else it } }; wake() }
 

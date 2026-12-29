@@ -145,7 +145,7 @@ fun RoomFace(r: Room, people: Map<Int, Person>, size: Dp) {
 @Composable
 fun Badge(unread: Boolean, calls: Int) {
     val words = LocalWords.current; val colours = MaterialTheme.colorScheme
-    if (calls > 0) Box(Modifier.clip(CircleShape).background(colours.primary).heightIn(min = 22.dp).widthIn(min = 22.dp).padding(horizontal = 6.dp).semantics { contentDescription = words.callsYou(calls) }, Alignment.Center) {
+    if (calls > 0) Box(Modifier.clip(CircleShape).background(colours.primary).heightIn(min = 22.dp).widthIn(min = 22.dp).padding(horizontal = 7.dp, vertical = 2.dp).semantics { contentDescription = words.callsYou(calls) }, Alignment.Center) {
         Text(if (calls > 99) "99+" else "$calls", color = colours.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
     } else if (unread) Box(Modifier.padding(end = 5.dp).size(11.dp).clip(CircleShape).background(colours.primary).semantics { contentDescription = words.unread })
 }

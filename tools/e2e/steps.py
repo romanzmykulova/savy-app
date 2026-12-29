@@ -117,6 +117,19 @@ def _():
     return "; ".join(said)
 
 
+@step("a few new ones: the room opens at the newest; the list keeps its place; a quick second tap is no second step")
+def _():
+    other = room["other"]; name = f"Trial few {int(time.time()) % 100000}"; r = trial(name)
+    for i in range(16): other.say(r, f"Old number {i}")
+    to_list(); time.sleep(5); open_room(name); time.sleep(2); picture("M1-never-opened"); assert seen_on("Old number 15"), texts(); back()
+    for i in range(3): other.say(r, f"Few and new {i}")
+    time.sleep(6); open_room(name); time.sleep(2); picture("M2-three-new"); assert seen_on("Few and new 2") and not seen_on("To the newest message"), texts(); to_list()
+    w, h = size(); swipe(w // 2, int(h * .75), w // 2, int(h * .35)); time.sleep(1)
+    names = lambda: [t for t in texts() if t.startswith("Trial")]
+    was = names(); row = [n for n in nodes() if n.get("text", "").startswith("Trial")][3]; shell("input tap %d %d" % middle(row)); time.sleep(1.5); assert has("write"), texts(); back(); assert names()[:4] == was[:4], (was, names())
+    x, y = middle(row); shell(f"input tap {x} {y}; sleep 0.12; input tap {x} {y}"); time.sleep(2); assert has("write") and not seen_on("Thread"), texts(); to_list(); return "all three"
+
+
 @step("flight mode and back loses and doubles nothing")
 def _():
     other = room["other"]; shell("svc wifi disable; svc data disable"); time.sleep(4)

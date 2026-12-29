@@ -70,7 +70,7 @@ fun CompaniesScreen(savy: Savy, spaces: List<Space>, open: String, back: () -> U
                         Badge(list.rooms.any { it.unread && !it.muted }, list.rooms.sumOf { it.calls })
                     }
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colours.outlineVariant)
-                    FlowRow(Modifier.padding(horizontal = 6.dp)) {
+                    FlowRow(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp)) {
                         if (company.about.features.push) Act(Signs.bell, words.notices, Modifier.semantics { contentDescription = words.noticesOf(company.name) }.testTag("bell")) { notices(company.address) }
                         Act(Signs.leave, words.signOut) { leaving = company.address }
                     }

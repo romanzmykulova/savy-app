@@ -39,9 +39,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,7 +78,7 @@ import im.savy.app.words.Block
 import im.savy.app.words.Span
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.io.files.Path
+import kotlinx.io.files.Path as FilePath
 
 /** The organization whose page this is: faces and marks come from there. */
 val LocalSpace = staticCompositionLocalOf<Space?> { null }
@@ -86,7 +89,13 @@ fun Page(bar: @Composable () -> Unit, bare: Boolean = false, content: @Composabl
     val top = LocalBar.current ?: MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().background(top.surfaceContainer)) {
         if (bare) Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) else bar()
-        Surface(Modifier.weight(1f).fillMaxWidth(), shape = if (bare) RectangleShape else RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), color = MaterialTheme.colorScheme.background) { Column(Modifier.fillMaxSize(), content = content) }
+        // Its corners are painted over it: cut out of a talk that scrolls they would cost every picture.
+        val behind = top.surfaceContainer
+        Surface(Modifier.weight(1f).fillMaxWidth().clipToBounds().drawWithCache {
+            val r = 22.dp.toPx(); val w = size.width
+            val corners = Path().apply { moveTo(0f, 0f); lineTo(r, 0f); arcTo(Rect(0f, 0f, 2 * r, 2 * r), 270f, -90f, false); close(); moveTo(w, 0f); lineTo(w, r); arcTo(Rect(w - 2 * r, 0f, w, 2 * r), 0f, -90f, false); close() }
+            onDrawWithContent { drawContent(); if (!bare) drawPath(corners, behind) }
+        }, color = MaterialTheme.colorScheme.background) { Column(Modifier.fillMaxSize(), content = content) }
     }
 }
 
@@ -122,7 +131,7 @@ private object Small {
 }
 
 @Composable
-private fun small(of: String, load: suspend () -> Path?): ImageBitmap? = produceState(Small[of], of) {
+private fun small(of: String, load: suspend () -> FilePath?): ImageBitmap? = produceState(Small[of], of) {
     value = Small[of]
     if (value == null && of.isNotEmpty()) value = load()?.let { at -> withContext(Dispatchers.Default) { drawn(at.toString(), 200) } }?.also { Small.put(of, it) }
 }.value
@@ -150,7 +159,7 @@ private fun Letters(name: String, size: Dp, on: Color, ink: Color? = null) {
 fun Mark(space: Space, company: Company, size: Dp = 44.dp) = Mark(company.name, company.logo, size, colour(company.about.colours.let { if (it.mode == "dark") it.dark else it.light }["primary"]) ?: MaterialTheme.colorScheme.primary) { space.face(company.logo) }
 
 @Composable
-fun Mark(name: String, mark: String, size: Dp, tint: Color, load: suspend () -> Path?) {
+fun Mark(name: String, mark: String, size: Dp, tint: Color, load: suspend () -> FilePath?) {
     val picture = small(mark, load); val how = remember(picture) { picture?.let(::groundOf) }
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(how?.ground ?: tint).clearAndSetSemantics {}, Alignment.Center) {
         if (picture == null || how == null) Letters(name, size, tint)

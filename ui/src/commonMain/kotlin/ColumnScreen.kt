@@ -4,8 +4,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SmallFloatingActionButton
@@ -48,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -64,17 +69,25 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -156,7 +169,8 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     var settled by remember { mutableStateOf(!placed || follows || place == 0) }
     LaunchedEffect(at) { snapshotFlow { at.isScrollInProgress to at.firstVisibleItemIndex }.collect { (moves, first) -> if (moves && placed) follows = first <= 1 } }
     // A finger on the list, ↓ or a message sent: from then on nothing leads back to the old place.
-    LaunchedEffect(at) { at.interactionSource.interactions.collect { if (it is DragInteraction.Start) settled = true } }
+    var touched by remember { mutableStateOf(false) }
+    LaunchedEffect(at) { at.interactionSource.interactions.collect { if (it is DragInteraction.Start) { settled = true; touched = true } } }
     LaunchedEffect(at) {
         snapshotFlow {
             // Rows that are no message (a day, a line) have no name that lasts: the lowest message counts, and how far it stands from the edge.
@@ -197,6 +211,8 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         val line = shownNow.indexOf(Shown.Fresh)
         // Many new ones: begin where they begin, in the upper part of the screen.
         if (line > 6) { follows = false; at.scrollToItem(line, -at.layoutInfo.viewportSize.height * 2 / 3) }
+        // What came since the phone last knew stands under what it had: the newest one into sight.
+        else if (!touched) at.scrollToItem(0)
         placed = true
     }
     // A new one comes into sight for whoever reads the end; whoever reads further up is left alone.
@@ -272,7 +288,7 @@ private fun Said(space: Space, m: Message, headed: Boolean, ends: Boolean, mine:
             if (m.deleted) Text(words.deleted, Modifier.clip(bubble(mine, headed, ends)).border(1.dp, colours.outlineVariant, bubble(mine, headed, ends)).padding(horizontal = 14.dp, vertical = 9.dp), style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = colours.onSurfaceVariant)
             else {
                 // A tap leads into the thread, a long press asks what to do; in the thread itself both ask.
-                val press = Modifier.combinedClickable(onClickLabel = if (thread == null) words.more else words.reply, onLongClickLabel = words.more, onLongClick = { asked = true }, onClick = thread ?: { asked = true }).testTag(if (thread != null && replies == 0) "reply" else "said")
+                val press = Modifier.pressed(words, thread, { asked = true }).testTag(if (thread != null && replies == 0) "reply" else "said")
                 if (m.md.isNotEmpty()) Bubble(mine, bubble(mine, headed, ends), press) { Read(remember(m.id, m.seq, m.md) { read(m.md) }, me) }
                 // Nothing but files or an address, which open by themselves: there is no text to press.
                 val opens = m.md.isEmpty() || m.md.trim().let { it.startsWith("http") && it.none(Char::isWhitespace) }
@@ -299,11 +315,34 @@ private fun Said(space: Space, m: Message, headed: Boolean, ends: Boolean, mine:
     if (asked) Asked(m, me, thread) { asked = false }
 }
 
+/** A long press is seen before anything in the bubble hears of it: held, a link offers what every message does, and opens nothing. */
+@Composable
+private fun Modifier.pressed(words: Words, thread: (() -> Unit)?, ask: () -> Unit): Modifier {
+    val feel = LocalHapticFeedback.current; val asks by rememberUpdatedState(ask); val touch = remember { MutableInteractionSource() }; val down by touch.collectIsPressedAsState()
+    return drawWithContent { drawContent(); if (down) drawRoundRect(Color.Black, alpha = 0.06f, cornerRadius = CornerRadius(19.dp.toPx())) }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val at = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    while (true) {
+                        val now = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == at.id }
+                        if (now == null || !now.pressed || (now.position - at.position).getDistance() > viewConfiguration.touchSlop) break
+                    }
+                } != null
+                if (!ended) { feel.performHapticFeedback(HapticFeedbackType.LongPress); asks(); do { val rest = awaitPointerEvent(PointerEventPass.Initial).changes; rest.forEach { it.consume() } } while (rest.any { it.pressed }) }
+            }
+        }
+        .clickable(touch, null, onClickLabel = if (thread == null) words.more else words.reply, onClick = thread ?: ask)
+        .semantics { onLongClick(words.more) { asks(); true } }
+}
+
 /** One's own stands on the organization's colour, what others say on the quiet one. */
 @Composable
 private fun Bubble(mine: Boolean, shape: Shape, press: Modifier, said: @Composable () -> Unit) {
-    val own = if (mine) MaterialTheme.colorScheme.mine(LocalDark.current) else MaterialTheme.colorScheme
-    MaterialTheme(own, typography = MaterialTheme.typography) { Surface(shape = shape, color = own.surfaceVariant, contentColor = own.onSurface) { Box(press.padding(horizontal = 14.dp, vertical = 9.dp)) { said() } } }
+    val own = LocalMine.current.takeIf { mine } ?: MaterialTheme.colorScheme
+    // Painted, not cut out: four different corners cut out of each bubble cost a talk that scrolls dearly.
+    val body: @Composable () -> Unit = { CompositionLocalProvider(LocalContentColor provides own.onSurface) { Box(Modifier.background(own.surfaceVariant, shape).then(press).padding(horizontal = 14.dp, vertical = 9.dp)) { said() } } }
+    if (mine) MaterialTheme(own, typography = MaterialTheme.typography, content = body) else body()
 }
 
 /** What can be done with a message; its words stand on top, to take a part of them. */
