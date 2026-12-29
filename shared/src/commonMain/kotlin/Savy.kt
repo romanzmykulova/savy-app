@@ -92,7 +92,7 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     /** Who I am there and what there is, and that the app is in use: the session lives on from that (the CRM moves it once a day). */
     internal suspend fun ask() {
         try {
-            site.get("app/me").read<About>()?.let { about -> oneFace.withLock { faceless.clear() }; company.update { it.copy(about = about, name = about.site.name.ifEmpty { it.name }, logo = if (about.site.name.isEmpty()) it.logo else about.site.logo) } }
+            site.get("app/me").read<About>()?.let { about -> faceless.value = emptySet(); company.update { it.copy(about = about, name = about.site.name.ifEmpty { it.name }, logo = if (about.site.name.isEmpty()) it.logo else about.site.logo) } }
             val today = Clock.System.now().epochSeconds / 86_400
             ring()
             if (files.load<Long>(RENEWED) != today && site.post("app/renew").ok) { files.save(RENEWED) { today }; tidy() }
@@ -174,14 +174,14 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
 
     private val oneFace = Mutex()
     /** Asked for and not to be had: not again before the app is opened anew. */
-    private val faceless = HashSet<String>()
+    private val faceless = MutableStateFlow(emptySet<String>())
 
     /** Somebody's photo, or the organization's own mark. null = it has none, or not now. */
     suspend fun face(url: String): Path? {
         if (!url.startsWith("${first.address}/")) return null
         val at = Path(Path(files.at, "faces"), named(url))
         if (SystemFileSystem.exists(at)) return at
-        return oneFace.withLock { if (SystemFileSystem.exists(at)) at else if (url in faceless) null else if (had(file = url, at, FACE)) at else { faceless += url; null } }
+        return oneFace.withLock { if (SystemFileSystem.exists(at)) at else if (url in faceless.value) null else if (withTimeoutOrNull(20_000) { had(file = url, at, FACE) } == true) at else { faceless.update { it + url }; null } }
     }
 
     /** The organization's mark, if the phone has it already. */
@@ -373,7 +373,13 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     /** What answers there, and its mark into the phone: the person sees whom they sign in to. */
     suspend fun look(address: String): Found {
         val site = Site(address)
-        return try { lookAt(site).also { found -> if (found is Found.Crm && found.hello.logo.isNotEmpty()) withTimeoutOrNull(3_000) { try { site.download(found.hello.logo, markAt(found.hello.logo), 3_000_000) } catch (e: CancellationException) { throw e } catch (_: Exception) { } } } } finally { site.client.close() }
+        return try { lookAt(site).also { found -> if (found is Found.Crm && found.hello.logo.isNotEmpty()) mark(found.hello) } } finally { site.client.close() }
+    }
+
+    /** From the address the Savy itself names: the typed one may be another name of it. */
+    private suspend fun mark(of: Hello) {
+        val site = Site(of.address)
+        try { withTimeoutOrNull(3_000) { site.download(of.logo, markAt(of.logo), 3_000_000) } } catch (e: CancellationException) { throw e } catch (_: Exception) { } finally { site.client.close() }
     }
 
     /** Where the mark of a Savy lies that nobody has signed in to yet. */

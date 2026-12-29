@@ -46,6 +46,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -126,9 +127,9 @@ private fun shown(messages: List<Message>, unsent: List<Unsent>, freshAfter: Int
     return out.asReversed()
 }
 
-/** A room ([root] 0) or a thread of it. */
+/** A room ([root] 0) or a thread of it. [on] = the page the person is on: only there anything counts as read. */
 @Composable
-fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: Int, back: () -> Unit, thread: (Int) -> Unit) {
+fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: Int, on: Boolean, back: () -> Unit, thread: (Int) -> Unit) {
     val words = LocalWords.current; val chat = space.chat; val scope = rememberCoroutineScope()
     val list by chat.list.collectAsState(); val columns by chat.columns.collectAsState(); val unsent by chat.queue.waiting.collectAsState(); val offline by chat.offline.collectAsState(); val seen by savy.isSeen.collectAsState()
     val about = list.rooms.firstOrNull { it.id == room }; val column = columns[room to root] ?: Messages(room, root)
@@ -196,7 +197,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     }
     // A new one comes into sight for whoever reads the end; whoever reads further up is left alone.
     LaunchedEffect(newest) { if (placed && follows) at.scrollToItem(0) }
-    LaunchedEffect(lastId, below, seen, column.fresh, offline, placed, settled) { if (placed && settled && seen && column.fresh && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
+    LaunchedEffect(lastId, below, seen, on, column.fresh, offline, placed, settled) { if (on && placed && settled && seen && column.fresh && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
     val top by remember { derivedStateOf { (at.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= at.layoutInfo.totalItemsCount - 8 } }
     LaunchedEffect(top, column.moreBefore, column.messages.firstOrNull()?.id, column.fresh, offline) { if (top && column.moreBefore && column.fresh) chat.older(room, root) }
 
@@ -270,10 +271,11 @@ private fun Said(space: Space, m: Message, headed: Boolean, ends: Boolean, mine:
                 // A tap leads into the thread, a long press asks what to do; in the thread itself both ask.
                 val press = Modifier.combinedClickable(onClickLabel = if (thread == null) words.more else words.reply, onLongClickLabel = words.more, onLongClick = { asked = true }, onClick = thread ?: { asked = true }).testTag(if (thread != null && replies == 0) "reply" else "said")
                 if (m.md.isNotEmpty()) Bubble(mine, bubble(mine, headed, ends), press) { Read(remember(m.id, m.seq, m.md) { read(m.md) }, me) }
-                if (m.files.isNotEmpty()) Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+                // Nothing but files or an address, which open by themselves: there is no text to press.
+                val opens = m.md.isEmpty() || m.md.trim().let { it.startsWith("http") && it.none(Char::isWhitespace) }
+                if (m.files.isNotEmpty() || opens) Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                     m.files.forEach { Filed(space, it) }
-                    // Nothing but files: there is no text to press.
-                    if (m.md.isEmpty() && thread != null && replies == 0 && m.root == 0) Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = thread).heightIn(min = 48.dp).padding(horizontal = 8.dp).testTag("reply"), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Sign(Signs.reply, 18.dp, colours.onSurfaceVariant); Text(words.reply, style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant) }
+                    if (opens && thread != null && replies == 0 && m.root == 0) Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = thread).heightIn(min = 48.dp).padding(horizontal = 8.dp).testTag("reply"), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Sign(Signs.reply, 18.dp, colours.onSurfaceVariant); Text(words.reply, style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant) }
                 }
                 if (m.edited) Text(words.edited, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
                 for (job in m.jobs) Row(Modifier.padding(horizontal = 4.dp, vertical = 5.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -306,8 +308,9 @@ private fun Bubble(mine: Boolean, shape: Shape, press: Modifier, said: @Composab
 @Composable
 private fun Asked(m: Message, me: Int, thread: (() -> Unit)?, close: () -> Unit) {
     val words = LocalWords.current; val colours = MaterialTheme.colorScheme; val board = LocalClipboardManager.current
-    ModalBottomSheet(close, containerColor = colours.background, contentColor = colours.onSurface) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colours.background, contentColor = colours.onSurface) {
+        // Sideways or with large letters it is all scrolled, or the last way would stand under the edge.
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             SelectionContainer { Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(16.dp)).background(colours.surfaceVariant).verticalScroll(rememberScrollState()).padding(14.dp)) { Read(remember(m.md) { read(m.md) }, me) } }
             Spacer(Modifier.height(8.dp))
             if (thread != null) Way(Signs.reply, words.reply) { close(); thread() }
@@ -346,7 +349,7 @@ private fun Composer(space: Space, place: String, tight: Boolean, send: (String,
             if (files.isNotEmpty() && !tight) ChosenOnes(files) { space.attached.drop(place, it) }
             Row(Modifier.fillMaxWidth().padding(2.dp), verticalAlignment = Alignment.Bottom) {
                 if (ways != null && !tight) Clip(ways) else Box(Modifier.width(14.dp))
-                BasicTextField(text, { text = it; space.drafts[place] = it }, Modifier.weight(1f).padding(vertical = 13.dp).testTag("write").semantics { contentDescription = words.write }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = colours.onSurface), cursorBrush = SolidColor(colours.primary), maxLines = if (tight) 1 else 6, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences)) { field ->
+                BasicTextField(text, { text = it; space.drafts[place] = it }, Modifier.weight(1f).padding(vertical = 13.dp).testTag("write").then(if (text.isEmpty()) Modifier.semantics { contentDescription = words.write } else Modifier), textStyle = MaterialTheme.typography.bodyLarge.copy(color = colours.onSurface), cursorBrush = SolidColor(colours.primary), maxLines = if (tight) 1 else 6, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences)) { field ->
                     Box { if (text.isEmpty()) Text(words.write, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); field() }
                 }
                 val ground by animateColorAsState(if (full) colours.primary else colours.primary.copy(alpha = 0f))

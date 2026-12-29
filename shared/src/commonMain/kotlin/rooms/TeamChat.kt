@@ -79,7 +79,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         rooms.update { was ->
             // A room that went from the list and still holds words of ours: they are not lost out of sight.
             val held = queue.waiting.value.map { it.room }.toSet() - answer.rooms.map { it.id }.toSet()
-            answer.copy(rooms = answer.rooms + was.rooms.filter { it.id in held }.map { it.copy(archived = true, unread = false, calls = 0, can = RoomCan()) }, people = was.people + answer.people)
+            answer.copy(rooms = answer.rooms + was.rooms.filter { it.id in held }.map { it.copy(archived = true, unread = false, calls = 0, can = RoomCan(), last = null) }, people = was.people + answer.people)
         }
         knows.value = true
         folder.save(LIST) { rooms.value }

@@ -8,6 +8,7 @@ import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readByteArray
+import org.jetbrains.skia.Codec
 import org.jetbrains.skia.Data
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
@@ -22,7 +23,8 @@ import org.jetbrains.skia.svg.SVGLength
 @Composable actual fun picker(into: Path, got: (List<Attached>, Boolean) -> Unit): Picker? = null
 actual fun drawn(path: String, most: Int): ImageBitmap? = runCatching {
     val bytes = SystemFileSystem.source(Path(path)).buffered().use { it.readByteArray() }
-    if (!isDrawing(bytes)) return@runCatching Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    // Read whole, so a huge one is none.
+    if (!isDrawing(bytes)) return@runCatching if (Codec.makeFromData(Data.makeFromBytes(bytes)).run { width.toLong() * height } > 40_000_000) null else Image.makeFromEncoded(bytes).toComposeImageBitmap()
     val drawing = SVGDOM(Data.makeFromBytes(bytes)); val side = most.toFloat()
     drawing.setContainerSize(side, side); drawing.root?.apply { width = SVGLength(side); height = SVGLength(side) }
     Surface.makeRasterN32Premul(most, most).run { drawing.render(canvas); makeImageSnapshot().toComposeImageBitmap() }

@@ -105,8 +105,9 @@ private fun smaller(it: ImageDecoder, width: Int, height: Int, most: Int) {
 
 actual fun drawn(path: String, most: Int): ImageBitmap? = runCatching {
     val head = File(path).inputStream().use { it.readNBytes(600) }
-    if (isDrawing(head)) File(path).inputStream().use { com.caverock.androidsvg.SVG.getFromInputStream(it) }.run {
+    if (isDrawing(head)) File(path).takeIf { it.length() < 500_000 }!!.inputStream().use { com.caverock.androidsvg.SVG.setInternalEntitiesEnabled(false); com.caverock.androidsvg.SVG.getFromInputStream(it) }.run {
         // Without a size of its own a drawing has only the shape of its field.
+        if (documentViewBox == null && (documentWidth <= 0 || documentHeight <= 0)) return@runCatching null
         if (documentViewBox == null) setDocumentViewBox(0f, 0f, documentWidth, documentHeight)
         val box = documentViewBox; val by = most / maxOf(box.width(), box.height()); documentWidth = box.width() * by; documentHeight = box.height() * by
         Bitmap.createBitmap(documentWidth.toInt().coerceAtLeast(1), documentHeight.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also { renderToCanvas(android.graphics.Canvas(it)) }.asImageBitmap()
