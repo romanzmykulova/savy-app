@@ -377,17 +377,18 @@ def _():
 
 @step("forty times to the organizations and back, by tap and key, the list pushed about between: no press is lost, no page stands still")
 def _():
-    upright(); to_list(); w, h = size(); lost, slow = [], []
+    upright(); to_list(); w, h = size(); lost, slow, places = [], [], set()
     for i in range(40):
-        if i % 4 == 1: swipe(w // 2, int(h * .75), w // 2, int(h * .4), 200)
+        if i % 4 in (1, 2): swipe(w // 2, int(h * .75), w // 2, int(h * (.4 + i / 200)), 200)
         if i % 4 == 3: swipe(w // 2, int(h * .4), w // 2, int(h * .75), 200)
         if i % 10 == 5: turn(0)
-        shell("input tap %d %d" % middle(find(tag="companies"))); began = time.time()
+        # By turns where a finger goes, and where a screen reader says the middle is: a row under the bar takes a piece of it there.
+        n = find(tag="companies"); places.add(n.get("bounds")); x, y = middle(n) if i % 2 else (w // 2, 240); shell(f"input tap {x} {y}"); began = time.time()
         while not has("another"):
             if time.time() - began > 8: lost.append(i); picture(f"N-lost-{i}"); break
         slow.append(round(time.time() - began, 1))
         if i not in lost: shell("input keyevent KEYCODE_BACK"); find(tag="rooms", seconds=10)
-    assert not lost, (lost, slow); return f"seen after {statistics.median(slow)} s, the slowest {max(slow)} s (two looks at the screen take that long)"
+    assert not lost, (lost, sorted(places)); return f"the bar for a screen reader: {sorted(places)}; seen after {statistics.median(slow)} s, the slowest {max(slow)} s (two looks at the screen take that long)"
 
 
 @step("signed out from the web: what the app says, in again, the message arrives once")

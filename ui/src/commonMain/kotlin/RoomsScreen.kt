@@ -2,7 +2,6 @@ package im.savy.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -79,14 +78,12 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
     Page({
         val elsewhereSaid = if (elsewhere) ", ${words.unread}" else ""
         // The organization itself stands on top, as on its own page: a tap leads to the others.
-        Row(Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = companies).semantics { contentDescription = words.switchCompany(company.name) + elsewhereSaid }.testTag("companies")) {
-            Bar(company.name, words.teamChat, large = true, start = {
-                Box(Modifier.padding(end = 12.dp)) {
-                    Mark(space, company, 44.dp)
-                    if (elsewhere) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(14.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
-                }
-            }) { Box(Modifier.size(48.dp), Alignment.Center) { Sign(Signs.choose, tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
-        }
+        Bar(company.name, words.teamChat, large = true, press = Modifier.clickable(role = Role.Button, onClick = companies).semantics { contentDescription = words.switchCompany(company.name) + elsewhereSaid }.testTag("companies"), start = {
+            Box(Modifier.padding(end = 12.dp)) {
+                Mark(space, company, 44.dp)
+                if (elsewhere) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(14.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(2.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
+            }
+        }) { Box(Modifier.size(48.dp), Alignment.Center) { Sign(Signs.choose, tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
     }) {
         SignedOut(savy, space, company)
         if (offline) Line(words.offline, Signs.alone)

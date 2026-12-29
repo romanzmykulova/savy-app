@@ -99,13 +99,13 @@ fun Page(bar: @Composable () -> Unit, bare: Boolean = false, content: @Composabl
     }
 }
 
-/** The bar on top, in the colours the organization's own page has there. [large] = the first page: its name stands as a headline. */
+/** The bar on top, in the colours the organization's own page has there. [large] = the first page: its name stands as a headline. [press] = what the whole of it does; the clock and signs of the phone above are not part of that. */
 @Composable
-fun Bar(title: String, below: String = "", back: (() -> Unit)? = null, titleTag: String = "title", large: Boolean = false, start: @Composable () -> Unit = {}, end: @Composable RowScope.() -> Unit = {}) {
+fun Bar(title: String, below: String = "", back: (() -> Unit)? = null, titleTag: String = "title", large: Boolean = false, press: Modifier = Modifier, start: @Composable () -> Unit = {}, end: @Composable RowScope.() -> Unit = {}) {
     val words = LocalWords.current
     MaterialTheme(LocalBar.current ?: MaterialTheme.colorScheme, typography = MaterialTheme.typography) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
-            Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).fillMaxWidth().heightIn(min = if (large) 72.dp else 60.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).then(press).fillMaxWidth().heightIn(min = if (large) 72.dp else 60.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (back != null) Tap(Signs.back, words.back, onClick = back, modifier = Modifier.padding(horizontal = 4.dp)) else Box(Modifier.width(16.dp))
                 start()
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
