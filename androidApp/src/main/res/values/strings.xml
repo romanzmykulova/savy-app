@@ -8,4 +8,5 @@
     <string name="reply">Reply</string>
     <string name="mark_read">Mark as read</string>
     <string name="me">Me</string>
+    <string name="not_sent">⚠️ Not sent. Open the app.</string>
 </resources>

@@ -204,7 +204,10 @@ def let_in():
     """The phone's browser gets the demo's link once. No picture is taken before its address left the bar."""
     assert LINK.startswith(SITE + "/"), "CRM_DEMO_LINK is not there"
     subprocess.run(["adb", "shell", f"am start -W -a android.intent.action.VIEW -d '{LINK}' com.android.chrome"], capture_output=True, timeout=60)
-    find(contains="Marcus Vega", seconds=60); subprocess.run(["adb", "shell", f"am start -W -a android.intent.action.VIEW -d {SITE}/sign-in/ com.android.chrome"], capture_output=True, timeout=60); time.sleep(4); home()
+    try: find(contains="Marcus Vega", seconds=60)
+    # A picture of a red step would show the bar.
+    except Exception: shell("am force-stop com.android.chrome"); home(); raise AssertionError("the demo's link did not lead in") from None
+    subprocess.run(["adb", "shell", f"am start -W -a android.intent.action.VIEW -d {SITE}/sign-in/ com.android.chrome"], capture_output=True, timeout=60); time.sleep(4); home()
 
 
 def signs_in():

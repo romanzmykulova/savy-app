@@ -26,7 +26,7 @@ import kotlin.uuid.Uuid
  * Team Chat of one company: first what the phone has, the CRM behind it. While the app is seen one stream says "room 12 changed" and the
  * rest is asked by one's own right; without the stream the list is asked once a minute, as the page does.
  */
-class TeamChat(private val site: Site, private val folder: Folder, private val scope: CoroutineScope, private val heard: (List<Room>) -> Unit = {}, private val readIn: (Int, Int) -> Unit = { _, _ -> }) {
+class TeamChat(private val site: Site, private val folder: Folder, private val scope: CoroutineScope, private val standing: () -> Set<Pair<Int, Int>> = { emptySet() }, private val heard: (List<Room>, Set<Pair<Int, Int>>) -> Unit = { _, _ -> }, private val readIn: (Int, Int) -> Unit = { _, _ -> }) {
     private val rooms = MutableStateFlow(folder.load<RoomList>(LIST) ?: RoomList())
     val list: StateFlow<RoomList> = rooms
     private val knows = MutableStateFlow(rooms.value.rooms.isNotEmpty())
@@ -73,6 +73,8 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
 
     /** The list, and what the open columns missed. */
     suspend fun refresh() {
+        // What came while the CRM was answering is not in its answer.
+        val stood = standing()
         val answer = asked { site.get("rooms") }?.read<RoomList>() ?: return
         rooms.update { was ->
             // A room that went from the list and still holds words of ours: they are not lost out of sight.
@@ -81,7 +83,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         }
         knows.value = true
         folder.save(LIST) { rooms.value }
-        heard(rooms.value.rooms)
+        heard(rooms.value.rooms, stood)
         for ((at, column) in shown.value) {
             val room = answer.rooms.firstOrNull { it.id == at.first }
             if (at.second == 0 && (room == null || room.seq > column.seq || !column.fresh)) follow(at.first)
@@ -118,12 +120,13 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     }
 
     private suspend fun pulse() {
+        val stood = standing()
         val now = asked { site.get("rooms/pulse") }?.read<List<Pulse>>()?.associateBy { it.id } ?: return
         // A room the phone does not know, or one that is gone: the whole list.
         if (now.keys != rooms.value.rooms.filter { !it.archived }.map { it.id }.toSet()) return refresh()
         rooms.update { was -> was.copy(rooms = was.rooms.map { r -> now[r.id]?.let { r.copy(seq = it.seq, unread = it.unread, calls = it.calls, lastAt = it.lastAt) } ?: r }) }
         folder.save(LIST) { rooms.value }
-        heard(rooms.value.rooms)
+        heard(rooms.value.rooms, stood)
         for (room in shown.value.keys.map { it.first }.toSet()) if (shown.value.any { (at, column) -> at.first == room && (!column.fresh || (now[room]?.seq ?: 0) > column.seq) }) follow(room)
     }
 
@@ -221,17 +224,20 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     // ── what the person does ───────────────────────────────────────────────
 
     @OptIn(ExperimentalUuidApi::class)
-    fun send(room: Int, root: Int, text: String, files: List<Attached> = emptyList()) {
-        if (text.isBlank() && files.isEmpty()) return
-        queue.add(Unsent(Uuid.random().toString(), room, root, text.trim(), Clock.System.now().toString(), files = files))
+    fun send(room: Int, root: Int, text: String, files: List<Attached> = emptyList()): String? {
+        if (text.isBlank() && files.isEmpty()) return null
+        val key = Uuid.random().toString()
+        queue.add(Unsent(key, room, root, text.trim(), Clock.System.now().toString(), files = files))
+        return key
     }
 
     /** The person has seen the column up to a message. Told once for each new end; the mark only grows. */
     fun read(room: Int, root: Int, to: Int) {
         val column = shown.value[room to root] ?: return
+        // Read elsewhere perhaps: before the person's eyes no notice of it stands.
+        readIn(room, root)
         if (to <= column.readTo) return
         put(room to root) { it.copy(readTo = to) }
-        readIn(room, root)
         scope.launch {
             val mark = asked { site.post(if (root == 0) "rooms/$room/read" else "rooms/$room/threads/$root/read", buildJsonObject { put("to", to) }) }?.read<Marked>()
             // Not told: the next message, or the next opening, tells it.

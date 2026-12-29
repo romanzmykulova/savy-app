@@ -241,11 +241,11 @@ private fun Waits(m: Unsent, stuck: Boolean, again: () -> Unit, drop: () -> Unit
 @Composable
 private fun Composer(space: Space, place: String, tight: Boolean, send: (String, List<Attached>) -> Unit) {
     val words = LocalWords.current; val chosen by space.attached.waiting.collectAsState(); val files = chosen[place].orEmpty(); var unread by remember { mutableStateOf(false) }
-    val ways = picker(space.outbox) { unread = it.isEmpty(); if (it.isNotEmpty()) space.attached.add(place, it) }
+    val ways = picker(space.outbox) { had, whole -> unread = !space.attached.add(place, had) || !whole }
     var text by rememberSaveable(place) { mutableStateOf(space.drafts[place].orEmpty()) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
-        if (unread) Line(words.noOpen)
+        if (unread) Line(words.leftOut)
         if (files.isNotEmpty() && !tight) ChosenOnes(files) { space.attached.drop(place, it) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (tight) 2.dp else 8.dp), verticalAlignment = Alignment.Bottom) {
             if (ways != null && !tight) Clip(ways)

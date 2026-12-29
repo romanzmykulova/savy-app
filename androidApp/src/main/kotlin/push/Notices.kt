@@ -27,9 +27,8 @@ import androidx.core.graphics.drawable.IconCompat
 import im.savy.app.MainActivity
 import im.savy.app.R
 import im.savy.app.net.lenient
+import kotlinx.io.files.Path
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 
 /** What stands on the phone's screen: one notice a room or thread, which grows, and one bundle a company. */
@@ -128,15 +127,10 @@ object Notices {
     }
     private val faces = intArrayOf(0xFF2563EB.toInt(), 0xFF7C3AED.toInt(), 0xFFBE185D.toInt(), 0xFFB45309.toInt(), 0xFF15803D.toInt(), 0xFF0F766E.toInt(), 0xFF0369A1.toInt(), 0xFFB91C1C.toInt())
 
-    /** For the next notice of this person. A picture is asked for without a session: only one that is public comes. */
-    fun learn(context: Context, data: PushNotice.Data) {
-        if (!data.face.startsWith("https://")) return
-        val at = kept(context, data.face); if (at.exists()) return
-        runCatching {
-            val line = URL(data.face).openConnection() as HttpURLConnection
-            line.connectTimeout = 4_000; line.readTimeout = 4_000
-            val bytes = line.inputStream.use { it.readNBytes(400_000) }
-            if (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) != null) { val beside = File(at.path + ".new"); beside.writeBytes(bytes); beside.renameTo(at) }
-        }
+    /** For the next notice of this person. */
+    suspend fun learn(context: Context, data: PushNotice.Data, had: suspend (String, Path) -> Boolean) {
+        if (data.face.isEmpty()) return
+        val at = kept(context, data.face)
+        if (!at.exists() && had(data.face, Path(at.path)) && BitmapFactory.decodeFile(at.path) == null) at.delete()
     }
 }

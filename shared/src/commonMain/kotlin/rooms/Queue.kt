@@ -81,7 +81,11 @@ class Queue(private val site: Site, private val folder: Folder) {
             if (!SystemFileSystem.exists(Path(file.path))) continue
             val answer = try { site.upload("rooms/files", Path(file.path), file.name, file.mime) } catch (e: CancellationException) { throw e } catch (_: Exception) { return Came.Later }
             val stored = answer.read<FileOf>()?.id ?: 0
-            if (!answer.ok || stored == 0) return if (waits(answer)) Came.Later else Came.Refused(file.name + ": " + answer.message.ifEmpty { answer.code })
+            if (!answer.ok || stored == 0) {
+                // Too large for the server before the CRM, or kept out by it: that says no word of ours, and the same file never gets through.
+                val never = answer.code.isEmpty() && answer.status in 400..499 && answer.status !in setOf(401, 408, 429)
+                return if (waits(answer) && !never) Came.Later else Came.Refused(file.name + ": " + answer.message.ifEmpty { answer.code.ifEmpty { "HTTP ${answer.status}" } })
+            }
             // Kept at once: after a cut line this file is not sent twice.
             change { list -> list.map { m -> if (m.key == it.key) m.copy(files = m.files.map { f -> if (f.path == file.path) f.copy(id = stored) else f }) else m } }
             ids += stored

@@ -7,4 +7,5 @@
     <string name="reply">Odpovědět</string>
     <string name="mark_read">Označit jako přečtené</string>
     <string name="me">Já</string>
+    <string name="not_sent">⚠️ Neodesláno. Otevřete aplikaci.</string>
 </resources>

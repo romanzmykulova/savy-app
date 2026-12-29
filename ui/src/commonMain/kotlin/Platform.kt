@@ -16,8 +16,8 @@ import kotlinx.io.files.Path
 
 /** The ways to a file: each opens the phone's own window and copies what was chosen into the app. */
 class Picker(val photos: () -> Unit, val camera: () -> Unit, val files: () -> Unit)
-/** null = this phone cannot choose one yet. [got] an empty list = something was chosen that could not be read. */
-@Composable expect fun picker(into: Path, got: (List<Attached>) -> Unit): Picker?
+/** null = this phone cannot choose one yet. [got] false = not all that was chosen could be read. */
+@Composable expect fun picker(into: Path, got: (List<Attached>, Boolean) -> Unit): Picker?
 
 /** A picture of ours, no larger than it is drawn. null = that is none. */
 expect fun drawn(path: String, most: Int): ImageBitmap?

@@ -38,7 +38,7 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
     LaunchedEffect(space, path) { space?.chat?.show(path.split('\n').map { it.split('/') }.filter { it[0] == "room" || it[0] == "thread" }.flatMap { listOf(it[1].toInt() to 0, it[1].toInt() to (it.getOrNull(2)?.toInt() ?: 0)) }.toSet()) }
     // A notice was tapped: the room it speaks of, a thread over its room.
     val leads by savy.leads.collectAsState()
-    LaunchedEffect(leads) { leads?.let { to -> path = "room/${to.room}" + (if (to.root > 0) "\nthread/${to.room}/${to.root}" else ""); savy.arrivedAt(to) } }
+    LaunchedEffect(leads) { leads?.let { to -> path = if (to.room == 0) "" else "room/${to.room}" + (if (to.root > 0) "\nthread/${to.room}/${to.root}" else ""); savy.arrivedAt(to) } }
     // A page of a CRM handed its address over, or a company was added: the places before are nobody's any more.
     LaunchedEffect(offered) { if (offered.isNotEmpty()) path = "add" }
     LaunchedEffect(open, space) { if (path == "add" || path.endsWith("\nadd")) { if (space != null && offered.isEmpty()) path = "" } }

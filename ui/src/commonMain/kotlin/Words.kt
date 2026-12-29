@@ -84,6 +84,7 @@ class Words(
     val file: String,
     val takeOff: (String) -> String,
     val noOpen: String,
+    val leftOut: String,
 )
 
 private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -168,6 +169,7 @@ val English = Words(
     file = "File",
     takeOff = { "Take away $it" },
     noOpen = "This file could not be opened.",
+    leftOut = "Not everything could be added. A message takes ten files at most.",
 )
 
 val Czech = Words(
@@ -250,6 +252,7 @@ val Czech = Words(
     file = "Soubor",
     takeOff = { "Odebrat $it" },
     noOpen = "Soubor se nepodařilo otevřít.",
+    leftOut = "Nepodařilo se přidat všechno. Zpráva unese nejvýš deset souborů.",
 )
 
 val LocalWords = staticCompositionLocalOf { English }

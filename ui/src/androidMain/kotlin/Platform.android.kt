@@ -62,11 +62,11 @@ import kotlinx.io.files.Path
     return { if (allowed) open() else { asked = SystemClock.elapsedRealtime(); ask.launch(Manifest.permission.POST_NOTIFICATIONS) } }
 }
 
-@Composable actual fun picker(into: Path, got: (List<Attached>) -> Unit): Picker? {
+@Composable actual fun picker(into: Path, got: (List<Attached>, Boolean) -> Unit): Picker? {
     val context = LocalContext.current.applicationContext; val scope = rememberCoroutineScope(); val back by rememberUpdatedState(got)
     // The camera may cost the app its process: where the picture goes is kept.
     var shot by rememberSaveable { mutableStateOf("") }
-    fun take(from: List<Uri>) { if (from.isNotEmpty()) scope.launch { back(withContext(Dispatchers.IO) { from.take(Attachments.MOST).mapNotNull { runCatching { copied(context, it, File(into.toString())) }.getOrNull() } }) } }
+    fun take(from: List<Uri>) { if (from.isNotEmpty()) scope.launch { val had = withContext(Dispatchers.IO) { from.take(Attachments.MOST).mapNotNull { runCatching { copied(context, it, File(into.toString())) }.getOrNull() } }; back(had, had.size == from.size) } }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Attachments.MOST), ::take)
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::take)
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken -> if (taken && shot.isNotEmpty()) take(listOf(Uri.parse(shot))) }
@@ -75,7 +75,7 @@ import kotlinx.io.files.Path
         {
             val at = File(File(context.cacheDir, "camera").apply { mkdirs(); listFiles()?.forEach { it.delete() } }, "photo-${System.currentTimeMillis() / 1000}.jpg")
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", at); shot = uri.toString()
-            try { camera.launch(uri) } catch (_: ActivityNotFoundException) { back(emptyList()) }
+            try { camera.launch(uri) } catch (_: ActivityNotFoundException) { back(emptyList(), false) }
         },
         { runCatching { files.launch(arrayOf("*/*")) } },
     )

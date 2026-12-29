@@ -16,5 +16,5 @@ import org.jetbrains.skia.Image
 
 // Ringing comes with Apple's account, choosing files with the first round on a simulator.
 @Composable actual fun ringAsk(then: () -> Unit): () -> Unit = {}
-@Composable actual fun picker(into: Path, got: (List<Attached>) -> Unit): Picker? = null
+@Composable actual fun picker(into: Path, got: (List<Attached>, Boolean) -> Unit): Picker? = null
 actual fun drawn(path: String, most: Int): ImageBitmap? = runCatching { Image.makeFromEncoded(SystemFileSystem.source(Path(path)).buffered().use { it.readByteArray() }).toComposeImageBitmap() }.getOrNull()

@@ -40,7 +40,7 @@ class SavyPushService : PushService() {
         if (notice == null) { Log.w(TAG, "a push that cannot be read, decrypted: ${message.decrypted}"); return }
         val look = savy.lookOf(instance); val before = savy.isBefore(instance, notice)
         val shown = before || (look != null && Notices.show(this, instance, look, notice))
-        later.launch { savy.arrived(instance, notice, shown); Notices.learn(applicationContext, notice.data) }
+        later.launch { savy.arrived(instance, notice, shown); Notices.learn(applicationContext, notice.data) { url, into -> savy.face(instance, url, into) } }
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) { Log.w(TAG, "no push address: $reason") }

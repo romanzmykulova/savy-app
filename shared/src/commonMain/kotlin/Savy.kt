@@ -38,6 +38,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -78,7 +79,8 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     private val bell get() = phone.bell
     val chat: TeamChat = TeamChat(site, files, scope,
         // Read elsewhere: its notice goes here too.
-        heard = { rooms -> val standing = bell.standing(first.address); if (standing.isNotEmpty()) rooms.filter { !it.unread && (it.id to 0) in standing }.forEach { bell.clear(first.address, it.id, 0) } },
+        standing = { bell.standing(first.address) },
+        heard = { rooms, stood -> rooms.filter { !it.unread && (it.id to 0) in stood }.forEach { bell.clear(first.address, it.id, 0) } },
         readIn = { room, root -> bell.clear(first.address, room, root) })
     val attached = Attachments(files)
     /** What was begun and not sent, by its place. */
@@ -99,7 +101,7 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     // ── ringing ────────────────────────────────────────────────────────────
 
     /** Where this phone rings for the company. [told] = the CRM has it; [again] = it had lost it once and was told the same address anew. */
-    @Serializable private data class Rings(val address: PushAddress = PushAddress(), val key: String = "", val told: Boolean = false, val again: Boolean = false)
+    @Serializable private data class Rings(val address: PushAddress = PushAddress(), val key: String = "", val told: Boolean = false, val again: Boolean = false, val before: String = "")
     private val ringing = Mutex()
 
     /** Brings the phone, the CRM and what the person allows together. */
@@ -113,9 +115,9 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
         }
         when {
             was == null || was.key != about.pushKey || was.address.endpoint.isEmpty() -> bell.ask(first.address, about.pushKey, was != null)
-            !was.told -> tell(was, "")
+            !was.told -> tell(was)
             about.device > 0 -> if (was.again) files.save(RINGS) { was.copy(again = false) }
-            !was.again -> tell(was.copy(again = true), "")
+            !was.again -> tell(was.copy(again = true))
             // Told twice and lost twice: that address is dead.
             else -> { files.drop(RINGS); bell.ask(first.address, about.pushKey, true) }
         }
@@ -125,14 +127,15 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     internal suspend fun addressed(address: PushAddress): Unit = ringing.withLock {
         val was = files.load<Rings>(RINGS); val key = company.value.about.pushKey
         if (was?.address == address && was.key == key && was.told) return
-        val now = Rings(address, key); files.save(RINGS) { now }
-        try { tell(now, was?.address?.endpoint.orEmpty()) } catch (e: CancellationException) { throw e } catch (_: Exception) { /* told at the next return */ }
+        // The old address stays named until the CRM heard of the new one.
+        val now = Rings(address, key, before = if (was == null) "" else if (was.told) was.address.endpoint else was.before); files.save(RINGS) { now }
+        try { tell(now) } catch (e: CancellationException) { throw e } catch (_: Exception) { /* told at the next return */ }
     }
 
-    private suspend fun tell(now: Rings, before: String) {
-        val answer = site.post("phone/devices", buildJsonObject { put("endpoint", now.address.endpoint); put("p256dh", now.address.p256dh); put("auth", now.address.auth); put("name", phone.name); if (before.isNotEmpty()) put("before", before) })
+    private suspend fun tell(now: Rings) {
+        val answer = site.post("phone/devices", buildJsonObject { put("endpoint", now.address.endpoint); put("p256dh", now.address.p256dh); put("auth", now.address.auth); put("name", phone.name); if (now.before.isNotEmpty()) put("before", now.before) })
         val id = (answer.data as? JsonObject)?.get("id")?.jsonPrimitive?.intOrNull ?: return
-        if (answer.ok) { files.save(RINGS) { now.copy(told = true) }; device(id) }
+        if (answer.ok) { files.save(RINGS) { now.copy(told = true, before = "") }; device(id) }
     }
 
     private fun device(id: Int) = company.update { it.copy(about = it.about.copy(device = id)) }
@@ -252,13 +255,16 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
 
     // ── notices ────────────────────────────────────────────────────────────
 
-    /** Where a notice led. */
+    /** Where a notice led; room 0 = the company's list. */
     data class Place(val company: String, val room: Int, val root: Int)
     private val led = MutableStateFlow<Place?>(null)
     val leads: StateFlow<Place?> = led
     fun arrivedAt(place: Place) { led.compareAndSet(place, null) }
 
     private fun of(company: String) = all.value.firstOrNull { it.now.value.address == company }
+
+    /** A person's picture into the phone: the company's own is asked for as the person, any other as nobody. */
+    suspend fun face(company: String, url: String, into: Path): Boolean = try { of(company)?.site?.download(url, into, 2_000_000) ?: false } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
 
     /** The phone's answer to [Bell.ask]. */
     fun addressed(company: String, address: PushAddress) { of(company)?.let { it.scope.launch { it.addressed(address) } } }
@@ -280,21 +286,28 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         if (notice.data.room > 0) space.chat.bring(notice.data.room, notice.data.thread)
     }
 
+    /** The bundle of a company was tapped: its list. */
+    fun toList(company: String) { if (of(company) != null) { open(company); led.value = Place(company, 0, 0) } }
+
     /** The person tapped a notice. */
     fun tapped(company: String, notice: PushNotice) {
         val space = of(company) ?: return
         if (notice.data.token.isNotEmpty()) space.scope.launch { try { space.site.open("phone/arrived", buildJsonObject { put("token", notice.data.token); put("opened", true) }) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
         open(company)
-        if (notice.data.room > 0) led.value = Place(company, notice.data.room, notice.data.thread)
-        else if (notice.data.url.startsWith("$company/")) phone.browse(notice.data.url)
+        // The place before may be another company's, with a room of the same number.
+        led.value = Place(company, notice.data.room, notice.data.thread)
+        if (notice.data.room == 0 && notice.data.url.startsWith("$company/")) phone.browse(notice.data.url)
     }
 
-    /** Written in a notice: it goes the way of every message, and what was answered was read. */
-    suspend fun answer(company: String, room: Int, root: Int, message: Int, text: String) {
-        val space = of(company) ?: return
-        space.chat.send(room, root, text)
-        space.scope.launch { space.chat.marked(room, root, message) }
-        if (!flush(8_000)) phone.sendLater()
+    /** Written in a notice: it goes the way of every message, and what was answered was read. false = the CRM did not take it; it waits in the room for the person. */
+    suspend fun answer(company: String, room: Int, root: Int, message: Int, text: String): Boolean {
+        val space = of(company) ?: return false
+        val key = space.chat.send(room, root, text) ?: return false
+        val gone = withTimeoutOrNull(7_000) { space.chat.queue.waiting.first { list -> list.none { it.key == key && it.refused.isEmpty() } } } != null
+        val left = space.chat.queue.waiting.value.firstOrNull { it.key == key }
+        if (gone && left == null) { space.scope.launch { space.chat.marked(room, root, message) }; return true }
+        if (left != null && left.refused.isEmpty() && !space.site.signedOut.value) { phone.sendLater(); return true }
+        return false
     }
 
     suspend fun marked(company: String, room: Int, root: Int, message: Int): Boolean = of(company)?.chat?.marked(room, root, message) ?: false
@@ -326,7 +339,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
 
     fun lookAsPhone(on: Boolean) { phoneLook.value = on; keep() }
 
-    fun open(address: String) { which.value = address; keep() }
+    fun open(address: String) { if (of(address) != null) { which.value = address; keep() } }
 
     // ── a new company ──────────────────────────────────────────────────────
 
@@ -366,6 +379,8 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         val fresh = Site(back.address).apply { session = SiteSession("$SESSION_COOKIE=$cookie") }
         val about = try { fresh.get("app/me").read<About>() } catch (e: CancellationException) { throw e } catch (_: Exception) { null } finally { fresh.client.close() }
         old?.end()
+        // What stands on the screen was another person's, and so would be an answer to it.
+        if (old != null && old.now.value.about.person.id != person.id) phone.bell.forget(back.address)
         phone.vault.put(back.address, cookie)
         val space = start(Company(back.address, away.name.ifEmpty { back.address.removePrefix("https://") }, about ?: (old?.now?.value?.about ?: About()).copy(person = person)), cookie)
         all.update { list -> if (old == null) list + space else list.map { if (it === old) space else it } }

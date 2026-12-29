@@ -28,11 +28,12 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { if (!isChangingConfigurations) savy.seen(false); super.onStop() }
 
     private fun came(intent: Intent?) {
+        val again = intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         when (intent?.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let(savy::came)
             // Begun anew from the list of recent apps, the phone hands over the old tap once more.
-            TAPPED -> if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Notices.noticeOf(intent)?.let { (company, notice) -> Notices.clear(this, company, notice); savy.tapped(company, notice) }
-            LIST -> intent.getStringExtra(Notices.COMPANY)?.let(savy::open)
+            TAPPED -> if (!again) Notices.noticeOf(intent)?.let { (company, notice) -> Notices.clear(this, company, notice); savy.tapped(company, notice) }
+            LIST -> if (!again) intent.getStringExtra(Notices.COMPANY)?.let(savy::toList)
         }
     }
 

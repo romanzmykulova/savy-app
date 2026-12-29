@@ -17,7 +17,7 @@ class SendJob : JobService() {
     private var work: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
-        work = CoroutineScope(Dispatchers.Default).launch { jobFinished(params, !(application as SavyApplication).savy.flush(60_000)) }
+        work = CoroutineScope(Dispatchers.Default).launch { jobFinished(params, !(application as SavyApplication).savy.flush(540_000)) }
         return true
     }
 
@@ -25,7 +25,7 @@ class SendJob : JobService() {
 
     companion object {
         fun plan(context: Context) {
-            context.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(1, ComponentName(context, SendJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build())
+            context.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(1, ComponentName(context, SendJob::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build())
         }
     }
 }

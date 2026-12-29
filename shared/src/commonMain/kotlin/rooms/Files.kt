@@ -19,7 +19,11 @@ class Attachments(private val folder: Folder) {
     private val all = MutableStateFlow(folder.load<Map<String, List<Attached>>>(FILE).orEmpty())
     val waiting: StateFlow<Map<String, List<Attached>>> = all
 
-    fun add(place: String, files: List<Attached>) = change { it + (place to (it[place].orEmpty() + files).take(MOST)) }
+    /** false = a message takes no more, the rest was left out. */
+    fun add(place: String, files: List<Attached>): Boolean {
+        val room = MOST - all.value[place].orEmpty().size; change { it + (place to it[place].orEmpty() + files.take(room)) }; files.drop(room).forEach(::erase)
+        return files.size <= room
+    }
     fun drop(place: String, file: Attached) { change { it + (place to it[place].orEmpty() - file) }; erase(file) }
     /** They go into a message. */
     fun take(place: String): List<Attached> = all.value[place].orEmpty().also { change { was -> was - place } }
