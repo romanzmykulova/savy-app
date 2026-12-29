@@ -95,6 +95,7 @@ import im.savy.app.words.local
 import im.savy.app.words.read
 import im.savy.app.words.sentence
 import kotlin.time.Clock
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 
@@ -138,7 +139,10 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     var freshAfter by rememberSaveable { mutableIntStateOf(-1) }
     if (freshAfter < 0 && column.fresh) freshAfter = column.readTo
     val shown = remember(column.messages, unsent, freshAfter, me) { shown(column.messages, unsent.filter { it.room == room && it.root == root }, freshAfter, me) }
-    val at = rememberLazyListState(); val below by remember { derivedStateOf { at.firstVisibleItemIndex > 2 } }
+    val at = rememberLazyListState()
+    // The newest row is out of sight: nothing counts as read, and an arrow leads there. The arrow waits a moment, for a new message is on its way into sight.
+    val below by remember { derivedStateOf { at.firstVisibleItemIndex > 0 } }; var arrow by remember { mutableStateOf(false) }
+    LaunchedEffect(below) { if (below) delay(200); arrow = below }
     val newest = shown.firstOrNull()?.key
     // One's own message may be here before what others wrote just before it: only what the column has reached counts as seen.
     val lastId = column.messages.lastOrNull { it.seq <= column.seq }?.id ?: 0; val stuck by chat.queue.stuck.collectAsState()
@@ -223,7 +227,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
                     }
                 }
             }
-            if (below) SmallFloatingActionButton({ follows = true; settled = true; scope.launch { at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Sign(Signs.down) }
+            if (arrow) SmallFloatingActionButton({ follows = true; settled = true; scope.launch { at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Sign(Signs.down) }
         }
         if (about?.can?.write == false) Text(words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Composer(space, "$room/$root", tight) { text, files -> follows = true; settled = true; chat.send(room, root, text, files) }
