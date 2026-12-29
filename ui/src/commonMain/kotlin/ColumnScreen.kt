@@ -205,7 +205,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     val density = LocalDensity.current; val room4all = with(density) { (LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density)).toDp() }
     val tight = room4all < 320.dp && WindowInsets.ime.getBottom(density) > 0
     val talk: @Composable ColumnScope.() -> Unit = {
-        SignedOut(savy, space, company)
+        if (!tight) SignedOut(savy, space, company)
         if (offline && !tight) Line(words.offline, Signs.alone)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (shown.isEmpty()) Middle(if (column.fresh) words.noMessages else if (about == null && !offline && list.rooms.isNotEmpty()) words.closed else if (offline) "" else words.loading)

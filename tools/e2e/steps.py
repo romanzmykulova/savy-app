@@ -107,7 +107,7 @@ def _():
     row = next(n for n in nodes() if n.get("text") == name)
     # Slow, or no picture of a screen would catch it.
     shell("settings put global animator_duration_scale 8"); shell("input tap %d %d" % middle(row)); picture("L2-slides-in"); picture("L3-slides-in"); time.sleep(3)
-    shell("settings put global animator_duration_scale 1"); find(tag="messages"); picture("L4-room")
+    shell("settings put global animator_duration_scale 1"); find(tag="messages"); picture("L4-room"); assert not has("rooms"), "two pages at once"
     # Taken half the way back and let go near the edge it came from: the room stays.
     held = subprocess.Popen(["adb", "shell", f"input motionevent DOWN 3 {h // 2}; for x in 40 90 160 260 380 500 620; do input motionevent MOVE $x {h // 2}; done; sleep 4; for x in 400 200 60 5; do input motionevent MOVE $x {h // 2}; done; input motionevent UP 5 {h // 2}"])
     time.sleep(2.5); picture("L5-held-half-way"); held.wait(); time.sleep(1.5); assert has("write"), texts(); said.append("let go: the room is still there")

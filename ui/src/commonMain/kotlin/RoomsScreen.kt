@@ -88,18 +88,20 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
             }) { Box(Modifier.size(48.dp), Alignment.Center) { Sign(Signs.choose, tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
         }
     }) {
-        SignedOut(savy, space, company)
-        if (offline) Line(words.offline, Signs.alone) else Asks(savy, space, company)
+        if (offline) Line(words.offline, Signs.alone)
+        val asks: @Composable () -> Unit = { Column { SignedOut(savy, space, company); if (!offline) Asks(savy, space, company) } }
         val foot = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         when {
-            known && !company.about.features.teamChat && company.about.person.id > 0 && rooms.isEmpty() -> Middle(words.noTeamChat(company.name))
-            !known -> Middle(if (offline) "" else words.loading)
-            rooms.isEmpty() -> Middle(words.noRooms)
+            known && !company.about.features.teamChat && company.about.person.id > 0 && rooms.isEmpty() -> { asks(); Middle(words.noTeamChat(company.name)) }
+            !known -> { asks(); Middle(if (offline) "" else words.loading) }
+            rooms.isEmpty() -> { asks(); Middle(words.noRooms) }
             else -> {
                 val at = rememberLazyListState(); val first = rooms.first().id; val led = remember { intArrayOf(first) }
                 // The list holds on to the row it showed first: a room that moves to the top would stand above the screen, unseen.
                 SideEffect { if (led[0] != first) { led[0] = first; if (at.firstVisibleItemIndex == 0 && at.firstVisibleItemScrollOffset == 0) at.requestScrollToItem(0) } }
                 LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("rooms"), at, PaddingValues(top = 8.dp, bottom = foot + 8.dp)) {
+                    // It scrolls with the rooms: held sideways it would leave no place for them.
+                    item("asks") { asks() }
                     items(rooms, { it.id }) { r -> RoomRow(r, list.people, company.about.person.id, Modifier.animateItem()) { room(r.id) } }
                 }
             }
@@ -132,11 +134,11 @@ private fun RoomRow(r: Room, people: Map<Int, Person>, me: Int, modifier: Modifi
     }
 }
 
-/** Who one talks with is round; a room has corners and its project's colour. */
+/** Who one talks with is round; a room has corners and its project's colour, without one the quiet colour of the organization. */
 @Composable
 fun RoomFace(r: Room, people: Map<Int, Person>, size: Dp) {
     if (r.direct && r.people <= 2) Face(r.title, r.faces.firstOrNull() ?: r.id, size, photo = people[r.faces.firstOrNull()]?.avatar.orEmpty())
-    else Face(r.title.dropWhile { !it.isLetterOrDigit() }.ifEmpty { r.title }, r.id, size, colour(r.project?.color) ?: if (r.direct) null else MaterialTheme.colorScheme.primary, square = !r.direct)
+    else Face(r.title.dropWhile { !it.isLetterOrDigit() }.ifEmpty { r.title }, r.id, size, colour(r.project?.color) ?: if (r.direct) null else MaterialTheme.colorScheme.primaryContainer, square = !r.direct, ink = if (r.project?.color.isNullOrEmpty() && !r.direct) MaterialTheme.colorScheme.onPrimaryContainer else null)
 }
 
 /** A dot: something new. A number: so many messages speak to me. */
@@ -149,7 +151,7 @@ fun Badge(unread: Boolean, calls: Int) {
 }
 
 @Composable
-fun Line(said: String, sign: ImageVector? = null) = Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 9.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("line"), verticalAlignment = Alignment.CenterVertically) {
+fun Line(said: String, sign: ImageVector? = null) = Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 9.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("line"), verticalAlignment = Alignment.CenterVertically) {
     if (sign != null) Sign(sign, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.padding(end = 10.dp))
     Text(said, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -131,18 +131,18 @@ private fun lettersOf(name: String) = name.split(' ', ',').mapNotNull { it.first
 
 /** A person is round, a room and an organization have corners. Letters first: no picture waits for the network. */
 @Composable
-fun Face(name: String, id: Int, size: Dp = 40.dp, tint: Color? = null, photo: String = "", square: Boolean = false) {
+fun Face(name: String, id: Int, size: Dp = 40.dp, tint: Color? = null, photo: String = "", square: Boolean = false, ink: Color? = null) {
     val space = LocalSpace.current; val picture = small(photo) { space?.face(photo) }; val colour = tint ?: Color(im.savy.app.faceColour(id))
     Box(Modifier.size(size).clip(if (square) RoundedCornerShape(size * 0.3f) else CircleShape).background(colour).clearAndSetSemantics {}, Alignment.Center) {
-        if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Letters(name, size, colour)
+        if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Letters(name, size, colour, ink)
     }
 }
 
 @Composable
-private fun Letters(name: String, size: Dp, on: Color) {
+private fun Letters(name: String, size: Dp, on: Color, ink: Color? = null) {
     // The field does not grow with the phone's letters, so its own do not either. A light colour of a skin or a project carries dark letters.
     val density = LocalDensity.current
-    Text(remember(name) { lettersOf(name) }, color = if (on.luminance() > 0.3f) Color(0xFF0F172A) else Color.White, fontSize = with(density) { (size * 0.36f).toSp() }, lineHeight = with(density) { (size * 0.4f).toSp() }, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Text(remember(name) { lettersOf(name) }, color = ink ?: if (on.luminance() > 0.3f) Color(0xFF0F172A) else Color.White, fontSize = with(density) { (size * 0.36f).toSp() }, lineHeight = with(density) { (size * 0.4f).toSp() }, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
 }
 
 /** The mark of an organization as its own page shows it, or its letters in its colour. */
