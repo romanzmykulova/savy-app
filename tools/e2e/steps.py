@@ -62,7 +62,7 @@ def _():
         back()
         if APP + "/" in focused(): break
     time.sleep(1); picture("a1-closed-without-answer"); audit("add company, back from the browser"); said = texts()
-    hide_keyboard(); tap(tag="continue"); find(contains="Marcus Vega", seconds=150); tap(contains="Marcus Vega"); find(contains="ipojovat", seconds=40); time.sleep(2); picture("a2-question-again")
+    hide_keyboard(); tap(tag="continue"); find(contains="Marcus Vega", seconds=150); tap(contains="Marcus Vega"); find(contains="ipojovat", seconds=60); time.sleep(2); picture("a2-question-again")
     tap(contains="Nepřipojovat"); find(contains="You did not connect", seconds=30); time.sleep(1); picture("a3-declined"); audit("declined"); assert not has("rooms")
     return f"after closing: {said}"
 
@@ -75,7 +75,7 @@ def _():
         back() if has("address") is False and APP + "/" not in focused() else launch()
     write("address", HOST); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=150); picture("03-browser"); hide_keyboard()
     tap(contains="Marcus Vega"); find(contains="Savy", seconds=40); time.sleep(4); picture("04-question")
-    tap(contains="ipojit" if any("ipojit" in n.get("text", "") for n in nodes()) else "Connect"); find(tag="rooms", seconds=40); picture("05-rooms")
+    connect(); find(tag="rooms", seconds=40); picture("05-rooms")
 
 
 @step("a colleague makes a room, and it comes by itself")
@@ -371,7 +371,7 @@ def _():
     while time.time() < end and not seen_on("ipojit"):
         if seen_on("Log in as Worker"): tap(contains="Marcus Vega")
         time.sleep(1)
-    picture("j1-question"); tap(contains="ipojit"); find(tag="rooms", seconds=40); time.sleep(3); picture("j2-rooms"); tap(tag="companies"); time.sleep(1); picture("j3-companies")
+    picture("j1-question"); connect(); find(tag="rooms", seconds=40); time.sleep(3); picture("j2-rooms"); tap(tag="companies"); time.sleep(1); picture("j3-companies")
     n = sum(t == "Sign out" for t in texts()); assert n == 1, f"{n} companies"; back(); return "one company"
 
 
@@ -387,7 +387,7 @@ def _():
     while time.time() < end and not seen_on("ipojit"):
         if seen_on("Log in as Worker"): tap(contains="Marcus Vega")
         time.sleep(1)
-    picture("k3-question"); tap(contains="ipojit"); find(tag="title", seconds=40)
+    picture("k3-question"); connect(); find(tag="title", seconds=40)
     got = room["other"].waits_for(room["id"], "Written while signed out", 60); time.sleep(6); picture("k4-in-again")
     assert len(got) == 1 and count("Written while signed out") == 1 and not seen_on("signed this phone out"), (len(got), texts())
     return f"said after {t:.1f} s; arrived once"

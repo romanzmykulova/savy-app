@@ -222,11 +222,21 @@ def let_in():
     subprocess.run(["adb", "shell", f"am start -W -a android.intent.action.VIEW -d {SITE}/sign-in/ com.android.chrome"], capture_output=True, timeout=60); time.sleep(4); home()
 
 
+def connect(seconds=30):
+    """The button of the CRM's page, not the page, whose title begins with the same word."""
+    end = time.time() + seconds
+    while time.time() < end:
+        n = next((n for n in nodes() if n.get("text") in ("Připojit", "Connect") and "Button" in n.get("class", "")), None)
+        if n is not None: shell("input tap %d %d" % middle(n)); time.sleep(0.5); return
+        time.sleep(0.5)
+    raise AssertionError("no button to connect")
+
+
 def signs_in():
     """The demo's Marcus, through the browser."""
     write("address", HOST); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=150); hide_keyboard()
     tap(contains="Marcus Vega"); find(contains="Savy", seconds=40); time.sleep(4)
-    tap(contains="ipojit" if any("ipojit" in n.get("text", "") for n in nodes()) else "Connect"); find(tag="rooms", seconds=40)
+    connect(); find(tag="rooms", seconds=40)
 
 
 def done(): raise SystemExit(any(r.startswith("FAIL") for r in results))
