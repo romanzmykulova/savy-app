@@ -15,7 +15,7 @@ data class PushNotice(val title: String, val body: String = "", val navigate: St
     @Serializable
     data class Data(
         val token: String = "", val url: String = "", val room: Int = 0, val thread: Int = 0, val message: Int = 0, val chat: Int = 0,
-        val kind: String = "other", val from: String = "", val face: String = "", val where: String = "", val at: Long = 0,
+        val kind: String = "other", val from: String = "", val by: Int = 0, val face: String = "", val where: String = "", val at: Long = 0,
     )
 }
 

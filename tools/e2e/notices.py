@@ -24,11 +24,12 @@ def standing():
     return {t: p for t, p in out.items() if "room/" in t or "crm-" in t}
 
 
-def rings(text, seconds=20):
-    """Seconds until these words stand in a notice; None = they never came."""
+def rings(*texts, seconds=20):
+    """Seconds until one of these words stands in a notice; None = they never came."""
     began = time.time()
     while time.time() - began < seconds:
-        if text in shell("dumpsys notification --noredact").split("Notification List:")[-1].split("\n  mArchive")[0]: return round(time.time() - began, 1)
+        stands = shell("dumpsys notification --noredact").split("Notification List:")[-1].split("\n  mArchive")[0]
+        if any(text in stands for text in texts): return round(time.time() - began, 1)
         time.sleep(0.3)
     return None
 
@@ -50,19 +51,20 @@ def _():
 
 @step("tries a notice from the table")
 def _():
-    tap(tag="try"); took = rings("It works", 25) or rings("Funguje", 1); shade(); picture("05-tried"); unshade(); assert took is not None; return f"after {took} s"
+    tap(tag="try"); took = rings("It works", "Funguje", seconds=25); shade(); picture("05-tried"); assert took is not None; tap(contains="Clear all"); time.sleep(2); unshade(); assert not standing(), list(standing()); return f"after {took} s"
 
 
 @step("a direct message, the app in the background, its process ended, five each")
 def _():
     other = room["other"] = Other(); me = other.person("Marcus Vega"); room["me"] = me
     room["direct"] = other.ask("POST", "rooms", {"name": "", "topic": "", "open": False, "project_id": 0, "people": [me], "message": None})["id"]
-    took = {"background": [], "ended": []}
+    # Signing in went through a browser: for the next three minutes the CRM waits 6 s whether a page shows the message.
+    home(); time.sleep(200); took = {"background": [], "ended": []}
     for how in took:
         for i in range(5):
             (home if how == "background" else ended)(); other.say(room["direct"], f"Ring {how} {i}"); took[how].append(rings(f"Ring {how} {i}"))
     shade(); picture("06-one-notice-that-grew"); unshade(); n = [t for t in standing() if f"room/{room['direct']}/" in t]
-    assert len(n) == 1, f"one talk, one notice: {list(standing())}"; assert all(t is not None and t <= 5 for all_ in took.values() for t in all_), took
+    assert len(n) == 1, f"one talk, one notice: {list(standing())}"; assert all(t is not None and t <= 3 for all_ in took.values() for t in all_), took
     return str(took)
 
 
@@ -130,7 +132,7 @@ def _():
 @step("switched off in the table it is silent, on again it rings")
 def _():
     to_list(); tap(tag="companies"); tap(tag="bell"); find(tag="room_direct-app", seconds=20); tap(tag="room_direct-app"); time.sleep(3); picture("17-off"); home()
-    room["other"].say(room["direct"], "Nobody hears this"); assert rings("Nobody hears this", 10) is None
+    room["other"].say(room["direct"], "Nobody hears this"); assert rings("Nobody hears this", seconds=10) is None
     launch(); find(tag="room_direct-app"); tap(tag="room_direct-app"); time.sleep(3); picture("18-on"); home(); room["other"].say(room["direct"], "And this one yes"); assert rings("And this one yes") is not None
 
 
@@ -176,8 +178,8 @@ def _():
 
 @step("signed out: nothing rings and nothing stands")
 def _():
-    to_list(); home(); room["other"].say(room["direct"], "The last one"); assert rings("The last one") is not None; launch(); to_list(); tap(tag="companies"); tap(contains="Sign out"); tap(tag="sign-out"); find(tag="address"); time.sleep(3)
-    assert not standing(), list(standing()); room["other"].say(room["direct"], "You are gone"); assert rings("You are gone", 10) is None
+    to_list(); home(); room["other"].say(room["direct"], "The last one"); assert rings("The last one") is not None; time.sleep(8); launch(); to_list(); tap(tag="companies"); tap(contains="Sign out"); tap(tag="sign-out"); find(tag="address"); time.sleep(3)
+    assert not standing(), list(standing()); room["other"].say(room["direct"], "You are gone"); assert rings("You are gone", seconds=10) is None
     left = shell(f"find /data/data/{APP}/files/savy -type f").split(); assert not [f for f in left if "room" in f or "rings" in f or "/out/" in f], left; return str(left)
 
 

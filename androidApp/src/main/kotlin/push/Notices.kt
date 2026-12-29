@@ -119,13 +119,12 @@ object Notices {
             paint.shader = BitmapShader(Bitmap.createScaledBitmap(picture, side, side, true), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             on.drawCircle(side / 2f, side / 2f, side / 2f, paint); return out
         }
-        paint.color = faces[data.from.hashCode().mod(faces.size)]; on.drawCircle(side / 2f, side / 2f, side / 2f, paint)
+        paint.color = im.savy.app.faceColour(if (data.by > 0) data.by else data.from.hashCode()).toInt(); on.drawCircle(side / 2f, side / 2f, side / 2f, paint)
         val letters = data.from.split(' ').mapNotNull { it.firstOrNull(Char::isLetterOrDigit) }.take(2).joinToString("").uppercase().ifEmpty { "?" }
         paint.color = Color.WHITE; paint.textSize = side * 0.38f; paint.typeface = Typeface.DEFAULT_BOLD; paint.textAlign = Paint.Align.CENTER
         on.drawText(letters, side / 2f, side / 2f - (paint.ascent() + paint.descent()) / 2, paint)
         return out
     }
-    private val faces = intArrayOf(0xFF2563EB.toInt(), 0xFF7C3AED.toInt(), 0xFFBE185D.toInt(), 0xFFB45309.toInt(), 0xFF15803D.toInt(), 0xFF0F766E.toInt(), 0xFF0369A1.toInt(), 0xFFB91C1C.toInt())
 
     /** For the next notice of this person. */
     suspend fun learn(context: Context, data: PushNotice.Data, had: suspend (String, Path) -> Boolean) {

@@ -82,13 +82,11 @@ fun Bar(title: String, below: String = "", back: (() -> Unit)? = null, titleTag:
     }
 }
 
-private val faces = listOf(0xFF2563EB, 0xFF7C3AED, 0xFFBE185D, 0xFFB45309, 0xFF15803D, 0xFF0F766E, 0xFF0369A1, 0xFF9333EA, 0xFFB91C1C, 0xFF4D7C0F).map { Color(it) }
-
 /** A face of letters: no picture waits for the network. */
 @Composable
 fun Face(name: String, id: Int, size: Dp = 40.dp, tint: Color? = null) {
     val letters = remember(name) { name.split(' ', ',').mapNotNull { it.firstOrNull(Char::isLetterOrDigit) }.take(2).joinToString("") { it.uppercase() }.ifEmpty { "?" } }
-    Box(Modifier.size(size).clip(CircleShape).background(tint ?: faces[(id % faces.size + faces.size) % faces.size]).clearAndSetSemantics {}, Alignment.Center) {
+    Box(Modifier.size(size).clip(CircleShape).background(tint ?: Color(im.savy.app.faceColour(id))).clearAndSetSemantics {}, Alignment.Center) {
         // A light colour of a skin or a project carries dark letters.
         Text(letters, color = if ((tint?.luminance() ?: 0f) > 0.3f) Color(0xFF0F172A) else Color.White, fontSize = (size.value * 0.36f).sp, lineHeight = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
