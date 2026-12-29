@@ -90,7 +90,8 @@ private fun inline(text: String, style: Span, out: MutableList<Span>, depth: Int
             if (end > 0) { flush(); out += style.copy(text = text.substring(i + n, end).let { if (it.length > 2 && it.startsWith(' ') && it.endsWith(' ')) it.trim() else it }, code = true); i = end + n } else { plain.append("`".repeat(n)); i += n }
             continue
         }
-        val who = if (c == '@') mention.find(text.substring(i, minOf(text.length, i + 400))) else null
+        // The pattern is dear, and a message may be made of its beginnings: only where the name ends as one does.
+        val who = if (c == '@' && text.getOrNull(i + 1) == '[') text.substring(i, minOf(text.length, i + 400)).let { ahead -> if (ahead.getOrNull(ahead.indexOf(']') + 1) == '(') mention.find(ahead) else null } else null
         if (who != null) { flush(); out += style.copy(text = "@" + who.groupValues[1], mention = Mention(who.groupValues[2].toIntOrNull() ?: 0)); i += who.value.length; continue }
         if ((c == '[' || (c == '!' && text.getOrNull(i + 1) == '[')) && style.link == null && i < lastLink) {
             val from = if (c == '!') i + 1 else i
