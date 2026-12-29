@@ -27,6 +27,11 @@ def nodes():
         if "<hierarchy" in xml:
             found = list(ET.fromstring(xml[xml.index("<?xml"):]).iter("node"))
             stuck = next((n for n in found if "isn't responding" in n.get("text", "")), None)
+            # The browser's offer to translate covers the page from whoever reads the screen.
+            offer = [n for n in found if n.get("package") == "com.android.chrome"]
+            if any(n.get("text") == "Czech" for n in offer) and any(n.get("text") == "English" for n in offer):
+                shut = next((n for n in offer if n.get("content-desc") == "Close"), None)
+                if shut is not None: shell("input tap %d %d" % middle(shut)); time.sleep(1); continue
             if stuck is None: return found
             assert not stuck.get("text").startswith("Savy"), stuck.get("text")
             wait = next((n for n in found if n.get("text") == "Wait"), None)
@@ -75,6 +80,27 @@ def step(name):
         print(results[-1], f"({time.time() - began:.0f} s)", flush=True)
         with open(f"{OUT}/result.txt", "w") as out: out.write("\n".join(results) + "\n")
     return run
+
+
+def texts(found=None): return [t for n in (nodes() if found is None else found) for t in (n.get("text"), n.get("content-desc")) if t]
+
+
+def bounds(n): return tuple(map(int, re.findall(r"-?\d+", n.get("bounds"))))
+
+
+unnamed, small, audited = {}, {}, []
+
+
+def audit(screen):
+    """What a screen reader would find: every control has words of its own or of its parts. Fingers want 48 dp."""
+    found = [n for n in nodes() if n.get("package") == APP]; audited.append(screen)
+    with open(f"{OUT}/talkback.txt", "a") as out: out.write(f"== {screen}: {texts(found)}\n")
+    for n in found:
+        if n.get("clickable") != "true" and n.get("checkable") != "true": continue
+        said = [t for m in n.iter("node") for t in (m.get("text"), m.get("content-desc")) if t]
+        a, b, c, d = bounds(n)
+        if not said: unnamed.setdefault(screen, []).append(n.get("bounds"))
+        elif min(c - a, d - b) < 126 and "scroll" not in n.get("class", "").lower(): small[said[0][:30]] = f"{round((c - a) / 2.625)}x{round((d - b) / 2.625)} dp"
 
 
 def done(): raise SystemExit(any(r.startswith("FAIL") for r in results))

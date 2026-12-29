@@ -15,8 +15,12 @@ class Other:
 
     def ask(self, how, path, body=None, word=True):
         q = urllib.request.Request(f"{SITE}/crm-api/crm/v1/{path}", None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json", "Origin": SITE} | ({"X-CRM-Session": self.word} if word else {}), method=how)
-        try: return json.loads(self.open.open(q, timeout=30).read())["data"]
-        except urllib.error.HTTPError as e: raise AssertionError(f"{how} {path}: {e.code} {e.read()[:300]!r}")
+        for again in range(20):
+            try: return json.loads(self.open.open(q, timeout=30).read()).get("data")
+            except urllib.error.HTTPError as e:
+                # Thirty messages a minute a person: a talker waits.
+                if e.code != 429 or again == 19: raise AssertionError(f"{how} {path}: {e.code} {e.read()[:300]!r}")
+                time.sleep(5)
 
     def room(self, name, people): return self.ask("POST", "rooms", {"name": name, "topic": "", "open": False, "project_id": 0, "people": people, "message": None})["id"]
     def say(self, room, text, root=0): return self.ask("POST", f"rooms/{room}/messages", {"text": text, "files": [], "root": root, "in_room": False, "client_key": str(uuid.uuid4())})["id"]
