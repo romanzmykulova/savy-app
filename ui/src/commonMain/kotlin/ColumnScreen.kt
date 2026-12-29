@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -129,25 +130,35 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     // The place of whoever reads further up, by its message: after the process ended the phone has the newest page alone, and a number in the list would mean another one.
     var place by rememberSaveable { mutableIntStateOf(0) }; var into by rememberSaveable { mutableIntStateOf(0) }
     var settled by remember { mutableStateOf(!placed || follows || place == 0) }
-    LaunchedEffect(at) { snapshotFlow { at.isScrollInProgress to at.firstVisibleItemIndex }.collect { (moves, first) -> if (moves && placed) { follows = first <= 1; settled = true } } }
+    LaunchedEffect(at) { snapshotFlow { at.isScrollInProgress to at.firstVisibleItemIndex }.collect { (moves, first) -> if (moves && placed) follows = first <= 1 } }
+    // A finger on the list, ↓ or a message sent: from then on nothing leads back to the old place.
+    LaunchedEffect(at) { at.interactionSource.interactions.collect { if (it is DragInteraction.Start) settled = true } }
     LaunchedEffect(at) {
-        snapshotFlow { if (placed && settled && !follows) at.firstVisibleItemIndex to at.firstVisibleItemScrollOffset else null }.collect { here ->
-            val (first, offset) = here ?: return@collect; val now = shownNow
-            val line = (first until now.size).firstOrNull { now[it] is Shown.Said } ?: return@collect
-            place = (now[line] as Shown.Said).message.id; into = if (line == first) offset else 0
+        snapshotFlow { if (placed && settled && !follows) at.layoutInfo.visibleItemsInfo else null }.collect { rows ->
+            // Rows that are no message (a day, a line) have no name that lasts: the lowest message counts, and how far it stands from the edge.
+            val now = shownNow; val row = rows?.firstOrNull { now.getOrNull(it.index) is Shown.Said } ?: return@collect
+            place = (now[row.index] as Shown.Said).message.id; into = -row.offset
         }
     }
-    LaunchedEffect(column.fresh) {
-        fun loaded() = chat.columns.value[room to root]?.messages.orEmpty()
-        if (settled || !column.fresh && loaded().none { it.id == place }) return@LaunchedEffect
-        for (page in 1..20) {
-            val had = loaded(); if (settled || had.any { it.id == place }) break
-            chat.older(room, root); if (loaded().size == had.size) break
+    LaunchedEffect(column.fresh, offline) {
+        suspend fun stand() {
+            withFrameNanos {}; withFrameNanos {}
+            // Deleted meanwhile: the one before it.
+            val line = shownNow.indexOfFirst { it is Shown.Said && it.message.id <= place }; if (settled || line < 0) return
+            at.scrollToItem(line, if ((shownNow[line] as Shown.Said).message.id == place) into else 0)
         }
-        withFrameNanos {}; withFrameNanos {}
-        val line = shownNow.indexOfFirst { it is Shown.Said && it.message.id == place }
-        if (!settled && line >= 0) at.scrollToItem(line, into)
-        settled = true
+        fun loaded() = chat.columns.value[room to root]
+        if (settled) return@LaunchedEffect
+        // What the CRM says may still take the place of what the phone had: for now, not for good.
+        if (!column.fresh) { if (loaded()?.messages.orEmpty().any { it.id == place }) stand(); return@LaunchedEffect }
+        for (page in 1..20) {
+            // A screen of older ones above it too, or the list ends before it and it stands elsewhere.
+            val had = loaded() ?: return@LaunchedEffect; if (settled || !had.moreBefore || had.messages.count { it.id < place } >= 30) break
+            chat.older(room, root)
+            // No answer: once more when the network is back.
+            if (loaded()?.messages?.size == had.messages.size) return@LaunchedEffect
+        }
+        stand(); settled = true
     }
     LaunchedEffect(column.fresh, freshAfter) {
         if (placed || !column.fresh) return@LaunchedEffect
@@ -164,8 +175,8 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         placed = true
     }
     // A new one comes into sight for whoever reads the end; whoever reads further up is left alone.
-    LaunchedEffect(newest) { if (placed && (follows || shown.firstOrNull() is Shown.Waits)) { follows = true; at.scrollToItem(0) } }
-    LaunchedEffect(lastId, below, seen, column.fresh, offline, placed) { if (placed && seen && column.fresh && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
+    LaunchedEffect(newest) { if (placed && follows) at.scrollToItem(0) }
+    LaunchedEffect(lastId, below, seen, column.fresh, offline, placed, settled) { if (placed && settled && seen && column.fresh && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
     val top by remember { derivedStateOf { (at.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= at.layoutInfo.totalItemsCount - 8 } }
     LaunchedEffect(top, column.moreBefore, column.messages.firstOrNull()?.id, column.fresh, offline) { if (top && column.moreBefore && column.fresh) chat.older(room, root) }
 
@@ -193,10 +204,10 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
                     }
                 }
             }
-            if (below) SmallFloatingActionButton({ follows = true; scope.launch { at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Text("↓", Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
+            if (below) SmallFloatingActionButton({ follows = true; settled = true; scope.launch { at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Text("↓", Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
         }
         if (about?.can?.write == false) Text(words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Composer(space, "$room/$root", tight) { text, files -> chat.send(room, root, text, files) }
+        else Composer(space, "$room/$root", tight) { text, files -> follows = true; settled = true; chat.send(room, root, text, files) }
     }
 }
 
