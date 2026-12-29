@@ -20,7 +20,11 @@ def tried(name, apk, first):
         else: adb("uninstall", APP); said = adb("install", apk); assert "Success" in said, said
         launch(); find(tag="address"); said = [f"first screen {opened()}"]
         find(tag="address"); signs_in(); time.sleep(4); picture(f"{name}-list"); said.append(f"list {opened()}"); find(tag="rooms")
-        shell(f"cmd package compile -m speed-profile -f {APP}"); said.append(f"list, compiled as a phone does it at night {opened()}"); return "; ".join(said)
+        # The emulator begins without the phone's animations; a phone in a pocket has them.
+        for what in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"): shell(f"settings put global {what} 1")
+        said.append(f"list, with the phone's animations {opened()}")
+        for what in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"): shell(f"settings put global {what} 0")
+        return "; ".join(said)
 
 
 newest = "/tmp/newest.apk"; urllib.request.urlretrieve("https://savy.im/app/savy.apk", newest)

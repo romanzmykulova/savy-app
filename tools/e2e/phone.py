@@ -155,7 +155,9 @@ def open_room(name):
     w, h = size()
     for _ in range(3): swipe(w // 2, int(h * 0.35), w // 2, int(h * 0.8), 200)
     for _ in range(12):
-        n = next((n for n in nodes() if n.get("text") == name), None)
+        # A row half under the bar still tells of its name up there: what is pressed there is the bar.
+        found = nodes(); top = next((bounds(n)[1] for n in found if n.get("resource-id") == "rooms"), 0)
+        n = next((n for n in found if n.get("text") == name and middle(n)[1] > top + 10), None)
         if n is not None: shell("input tap %d %d" % middle(n)); time.sleep(1.5); return
         swipe(w // 2, int(h * 0.75), w // 2, int(h * 0.4))
     raise AssertionError(f"no room in the list: {name}")
