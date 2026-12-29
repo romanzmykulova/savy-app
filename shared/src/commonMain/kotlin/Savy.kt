@@ -389,7 +389,9 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         val space = start(Company(back.address, away.name.ifEmpty { back.address.removePrefix("https://") }, about ?: (old?.now?.value?.about ?: About()).copy(person = person)), cookie)
         all.update { list -> if (old == null) list + space else list.map { if (it === old) space else it } }
         which.value = back.address; watch(space); keep(); calm()
-        if (eyes.value) { space.chat.seen(true); if (about == null) space.scope.launch { space.ask() } }
+        if (eyes.value) space.chat.seen(true)
+        // It rings from now on where the phone already lets it, not first at the next return.
+        space.scope.launch { space.ask() }
     }
 
     /** The code lives a minute; an answer that got lost is asked for again. */

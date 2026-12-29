@@ -96,7 +96,10 @@ def open_reply(text):
         at = holding(text); replies = exact("Reply", "REPLY", "Odpovědět", "ODPOVĚDĚT")
         if at is not None:
             under = [r for r in replies if middle(r)[1] > middle(at)[1]]
-            if under: tapn(min(under, key=lambda r: middle(r)[1])); time.sleep(1); return
+            if under:
+                tapn(min(under, key=lambda r: middle(r)[1])); time.sleep(2)
+                if any("EditText" in n.get("class", "") for n in nodes()): return
+                continue
             y = middle(at)[1]; swipe(540, y, 540, y + 450, 300)
         else: expand(1); swipe(540, 1500, 540, 900, 300)
     raise AssertionError(f"no Reply under '{text}': {texts()}")
@@ -191,7 +194,7 @@ def probe(label):
     o = room["other"]
     if "direct" not in room: room["direct"] = o.ask("POST", "rooms", {"name": "", "topic": "", "open": False, "project_id": 0, "people": [room["me"]], "message": None})["id"]
     clear_shade(); launch(); time.sleep(3); bell_screen(); out = {"bell says": [t for t in texts() if "ring" in t.lower()]}
-    if has("try"): tap(tag="try"); out["try"] = rings("It works", 30); picture(f"{label}-tried")
+    if has("try"): tap(tag="try"); out["try"] = rings("Takhle bude zvonit", 30); picture(f"{label}-tried")
     home(); o.say(room["direct"], f"{label} one {now}"); out["direct"] = rings(f"{label} one {now}", 40)
     shell(f"am force-stop {APP}"); launch(); time.sleep(20); home(); o.say(room["direct"], f"{label} two {now}"); out["after a new start"] = rings(f"{label} two {now}", 30)
     pushes = [l for l in adb("logcat", "-d", "-v", "time").splitlines() if "c2dm.intent.RECEIVE" in l and APP in l]
@@ -223,7 +226,7 @@ def _():
 @part("C: the way out a person would try: sign out, sign in again")
 def _():
     to_list(); tap(tag="companies"); tap(contains="Sign out"); find(contains="are lost"); tapn(exact("Sign out")[-1]); find(tag="address"); signs_in(); time.sleep(10); picture("C-in-again")
-    out = probe("C-again"); assert out["direct"] is not None or out["after a new start"] is not None, out; return str(out)
+    out = probe("C-again"); assert out["direct"] is not None, out; return str(out)
 
 
 @part("D: Not now, later Let it ring from the bell and Allow, no refusal")
