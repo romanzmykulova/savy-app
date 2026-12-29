@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="channel_messages">Zprávy</string>
+    <string name="channel_mentions">Zmínky</string>
+    <string name="channel_ai">AI kolegové</string>
+    <string name="channel_other">Všechno ostatní</string>
+    <string name="reply">Odpovědět</string>
+    <string name="mark_read">Označit jako přečtené</string>
+    <string name="me">Já</string>
 </resources>

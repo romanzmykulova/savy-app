@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files of messages, handed one by one to the app that shows them, and the picture a camera is to write. -->
+<paths>
+    <files-path name="files" path="savy/" />
+    <cache-path name="camera" path="camera/" />
+</paths>

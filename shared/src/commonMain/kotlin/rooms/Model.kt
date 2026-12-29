@@ -91,7 +91,7 @@ data class ThreadPage(
 
 /** A message the person sent and the CRM does not have yet. [refused] = the CRM's own sentence why not; it waits for the person. */
 @Serializable
-data class Unsent(val key: String, val room: Int, val root: Int, val text: String, val at: String, val refused: String = "")
+data class Unsent(val key: String, val room: Int, val root: Int, val text: String, val at: String, val refused: String = "", val files: List<Attached> = emptyList())
 
 /** A column of messages, a room's or a thread's, the oldest first. */
 data class Column(

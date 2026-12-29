@@ -1,5 +1,13 @@
 package im.savy.app.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +43,7 @@ import im.savy.app.Savy
 import im.savy.app.Space
 
 @Composable
-fun CompaniesScreen(savy: Savy, spaces: List<Space>, open: String, back: () -> Unit, chosen: (String) -> Unit, add: () -> Unit) {
+fun CompaniesScreen(savy: Savy, spaces: List<Space>, open: String, back: () -> Unit, chosen: (String) -> Unit, notices: (String) -> Unit, add: () -> Unit) {
     val words = LocalWords.current
     val asPhone by savy.asPhone.collectAsState()
     var leaving by rememberSaveable { mutableStateOf("") }
@@ -53,6 +61,7 @@ fun CompaniesScreen(savy: Savy, spaces: List<Space>, open: String, back: () -> U
                         Text(listOf(company.about.person.name, company.host).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Mark(list.rooms.any { it.unread && !it.muted }, list.rooms.sumOf { it.calls })
+                    if (company.about.features.push) Box(Modifier.size(48.dp).clip(CircleShape).clickable { notices(company.address) }.semantics { contentDescription = words.noticesOf(company.name) }.testTag("bell"), Alignment.Center) { Text("🔔", Modifier.clearAndSetSemantics {}, fontSize = 20.sp) }
                     TextButton({ leaving = company.address }) { Text(words.signOut) }
                 }
                 HorizontalDivider()

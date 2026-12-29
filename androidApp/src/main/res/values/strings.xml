@@ -2,4 +2,10 @@
 <resources>
     <string name="app_name" translatable="false">Savy</string>
     <string name="channel_messages">Messages</string>
+    <string name="channel_mentions">Mentions</string>
+    <string name="channel_ai">AI colleagues</string>
+    <string name="channel_other">Everything else</string>
+    <string name="reply">Reply</string>
+    <string name="mark_read">Mark as read</string>
+    <string name="me">Me</string>
 </resources>

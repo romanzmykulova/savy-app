@@ -36,6 +36,9 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
     fun back() { places.removeState("$open $path"); path = path.substringBeforeLast('\n', "") }
     // A room under its thread stays open, so that the way back leads to the same place in it.
     LaunchedEffect(space, path) { space?.chat?.show(path.split('\n').map { it.split('/') }.filter { it[0] == "room" || it[0] == "thread" }.flatMap { listOf(it[1].toInt() to 0, it[1].toInt() to (it.getOrNull(2)?.toInt() ?: 0)) }.toSet()) }
+    // A notice was tapped: the room it speaks of, a thread over its room.
+    val leads by savy.leads.collectAsState()
+    LaunchedEffect(leads) { leads?.let { to -> path = "room/${to.room}" + (if (to.root > 0) "\nthread/${to.room}/${to.root}" else ""); savy.arrivedAt(to) } }
     // A page of a CRM handed its address over, or a company was added: the places before are nobody's any more.
     LaunchedEffect(offered) { if (offered.isNotEmpty()) path = "add" }
     LaunchedEffect(open, space) { if (path == "add" || path.endsWith("\nadd")) { if (space != null && offered.isEmpty()) path = "" } }
@@ -47,7 +50,8 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
                 PhoneBack(path.isNotEmpty(), ::back)
                 when {
                     space == null || company == null || place[0] == "add" -> AddCompanyScreen(savy, offered, back = if (space == null) null else ::back)
-                    place[0] == "companies" -> CompaniesScreen(savy, spaces, open, ::back, chosen = { savy.open(it); path = "" }, add = { go("add") })
+                    place[0] == "companies" -> CompaniesScreen(savy, spaces, open, ::back, chosen = { savy.open(it); path = "" }, notices = { savy.open(it); go("notices") }, add = { go("add") })
+                    place[0] == "notices" -> key(open) { NoticesScreen(savy, space, company, ::back) }
                     // The key is the company's: nothing of one is ever drawn in the place of another.
                     place[0] == "room" || place[0] == "thread" -> // Names, not the objects: what is remembered under them outlives the process.
                     key("$open $path") {

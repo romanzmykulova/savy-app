@@ -53,7 +53,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -69,12 +68,12 @@ import im.savy.app.Savy
 import im.savy.app.Space
 import im.savy.app.account.Company
 import im.savy.app.rooms.Column as Messages
+import im.savy.app.rooms.Attached
 import im.savy.app.rooms.Message
 import im.savy.app.rooms.Person
 import im.savy.app.rooms.Unsent
 import im.savy.app.words.local
 import im.savy.app.words.read
-import im.savy.app.words.safe
 import im.savy.app.words.sentence
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -161,7 +160,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
             else LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("messages"), at, PaddingValues(horizontal = 12.dp, vertical = 10.dp), reverseLayout = true) {
                 items(shown, { it.key }, { it::class }) { one ->
                     when (one) {
-                        is Shown.Said -> if (one.message.kind == "event") Event(sentence(one.message.html)) else Said(one.message, one.headed, one.message.author == me && !one.message.byAi, list.people, me, if (root == 0) ({ thread(if (one.message.root > 0) one.message.root else one.message.id) }) else null)
+                        is Shown.Said -> if (one.message.kind == "event") Event(sentence(one.message.html)) else Said(space, one.message, one.headed, one.message.author == me && !one.message.byAi, list.people, me, if (root == 0) ({ thread(if (one.message.root > 0) one.message.root else one.message.id) }) else null)
                         is Shown.Waits -> Waits(one.message, one.message.key in stuck, { chat.queue.again(one.message.key) }, { chat.queue.drop(one.message.key) })
                         is Shown.Day -> Event(dayOf(one.date, words))
                         Shown.Fresh -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -175,7 +174,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
             if (below) SmallFloatingActionButton({ follows = true; scope.launch { at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Text("↓", Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
         }
         if (about?.can?.write == false) Text(words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Composer(space, "$room/$root", tight) { chat.send(room, root, it) }
+        else Composer(space, "$room/$root", tight) { text, files -> chat.send(room, root, text, files) }
     }
 }
 
@@ -188,8 +187,8 @@ private fun dayOf(date: LocalDate, words: Words): String {
 private fun Event(said: String) = Text(said, Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 
 @Composable
-private fun Said(m: Message, headed: Boolean, mine: Boolean, people: Map<Int, Person>, me: Int, thread: (() -> Unit)?) {
-    val words = LocalWords.current; val colours = MaterialTheme.colorScheme; val links = LocalUriHandler.current
+private fun Said(space: Space, m: Message, headed: Boolean, mine: Boolean, people: Map<Int, Person>, me: Int, thread: (() -> Unit)?) {
+    val words = LocalWords.current; val colours = MaterialTheme.colorScheme
     val name = people[m.author]?.name.orEmpty().ifEmpty { words.somebody }
     Row(Modifier.fillMaxWidth().padding(top = if (headed) 10.dp else 2.dp), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         if (!mine) Box(Modifier.width(44.dp)) { if (headed) Face(name, m.author, 36.dp) }
@@ -210,7 +209,11 @@ private fun Said(m: Message, headed: Boolean, mine: Boolean, people: Map<Int, Pe
                     }
                     if (!mine) arrow()
                 }
-                for (file in m.files) Text("📎 ${file.name} · ${sizeOf(file.size)}", Modifier.padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(colours.surfaceVariant).clickable { safe(file.url)?.let { runCatching { links.openUri(it) } } }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyMedium)
+                if (m.files.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (mine && m.md.isEmpty()) arrow()
+                    Column(Modifier.weight(1f, false), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) { m.files.forEach { Filed(space, it) } }
+                    if (!mine && m.md.isEmpty()) arrow()
+                }
                 if (m.edited) Text(words.edited, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
                 for (job in m.jobs) Text("🤖 ${people[job.agent]?.name.orEmpty().ifEmpty { words.somebody }} ${words.job[job.state].orEmpty()}${if (job.title.isEmpty()) "" else ": ${job.title}"}", Modifier.padding(4.dp), style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant)
             }
@@ -222,13 +225,12 @@ private fun Said(m: Message, headed: Boolean, mine: Boolean, people: Map<Int, Pe
     }
 }
 
-private fun sizeOf(bytes: Long) = if (bytes < 1_000_000) "${(bytes + 999) / 1000} kB" else "${bytes / 1_000_000}.${bytes / 100_000 % 10} MB"
-
 @Composable
 private fun Waits(m: Unsent, stuck: Boolean, again: () -> Unit, drop: () -> Unit) {
     val words = LocalWords.current; val colours = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, start = 44.dp), horizontalAlignment = Alignment.End) {
-        Surface(shape = RoundedCornerShape(14.dp), color = if (m.refused.isEmpty()) colours.primaryContainer else colours.errorContainer, contentColor = colours.onSurface) { Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Read(remember(m.text) { read(m.text) }, 0) } }
+        if (m.text.isNotEmpty()) Surface(shape = RoundedCornerShape(14.dp), color = if (m.refused.isEmpty()) colours.primaryContainer else colours.errorContainer, contentColor = colours.onSurface) { Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Read(remember(m.text) { read(m.text) }, 0) } }
+        for (file in m.files) Box(Modifier.padding(top = 4.dp)) { Chosen(file, null) }
         if (m.refused.isEmpty()) Text("🕓", Modifier.padding(horizontal = 4.dp).semantics { contentDescription = words.waiting }, style = MaterialTheme.typography.bodySmall)
         else Text(words.notSent(m.refused), Modifier.padding(4.dp), color = colours.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
         if (stuck || m.refused.isNotEmpty()) Row { TextButton(drop) { Text(words.drop) }; TextButton(again) { Text(words.again) } }
@@ -237,13 +239,19 @@ private fun Waits(m: Unsent, stuck: Boolean, again: () -> Unit, drop: () -> Unit
 
 /** The box to write in, docked above the keyboard. What was begun stays with its room. */
 @Composable
-private fun Composer(space: Space, place: String, tight: Boolean, send: (String) -> Unit) {
-    val words = LocalWords.current
+private fun Composer(space: Space, place: String, tight: Boolean, send: (String, List<Attached>) -> Unit) {
+    val words = LocalWords.current; val chosen by space.attached.waiting.collectAsState(); val files = chosen[place].orEmpty(); var unread by remember { mutableStateOf(false) }
+    val ways = picker(space.outbox) { unread = it.isEmpty(); if (it.isNotEmpty()) space.attached.add(place, it) }
     var text by rememberSaveable(place) { mutableStateOf(space.drafts[place].orEmpty()) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).fillMaxWidth().padding(horizontal = 8.dp, vertical = if (tight) 2.dp else 8.dp), verticalAlignment = Alignment.Bottom) {
+        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
+        if (unread) Line(words.noOpen)
+        if (files.isNotEmpty() && !tight) ChosenOnes(files) { space.attached.drop(place, it) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (tight) 2.dp else 8.dp), verticalAlignment = Alignment.Bottom) {
+            if (ways != null && !tight) Clip(ways)
             OutlinedTextField(text, { text = it; space.drafts[place] = it }, Modifier.weight(1f).testTag("write"), placeholder = { Text(words.write) }, maxLines = if (tight) 1 else 6, shape = RoundedCornerShape(22.dp), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences))
-            Button({ send(text); text = ""; space.drafts.remove(place) }, Modifier.padding(start = 8.dp).size(56.dp).semantics { contentDescription = words.send }.testTag("send"), enabled = text.isNotBlank(), shape = CircleShape, contentPadding = PaddingValues(0.dp)) { Text("➤", Modifier.clearAndSetSemantics {}, fontSize = 20.sp) }
+            Button({ send(text, space.attached.take(place)); text = ""; space.drafts.remove(place) }, Modifier.padding(start = 8.dp).size(56.dp).semantics { contentDescription = words.send }.testTag("send"), enabled = text.isNotBlank() || files.isNotEmpty(), shape = CircleShape, contentPadding = PaddingValues(0.dp)) { Text("➤", Modifier.clearAndSetSemantics {}, fontSize = 20.sp) }
+        }
         }
     }
 }

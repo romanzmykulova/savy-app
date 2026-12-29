@@ -1,5 +1,5 @@
 name: Use the Android app
-# A push to `e2e` lets an emulator do what tools/e2e/steps.py says. Pictures and verdict: branch `ci-android`.
+# A push to `e2e` lets an emulator do what the file named in tools/e2e/which says. Pictures and verdict: branch `ci-android`.
 # Only a job that runs nothing of others may write.
 on: { push: { branches: [e2e] } }
 permissions: { contents: read }
@@ -13,9 +13,9 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: temurin, java-version: '17', cache: gradle }
-      - run: ./gradlew :androidApp:assembleTrial
+      - run: ./gradlew :androidApp:assembleRelease
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: apk, path: androidApp/build/outputs/apk/trial/*.apk, retention-days: 3 }
+        with: { name: apk, path: androidApp/build/outputs/apk/release/*.apk, retention-days: 3 }
   android:
     needs: build
     runs-on: ubuntu-latest
@@ -27,8 +27,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: apk, path: /tmp/apk }
       - run: mkdir -p /tmp/said && set -o pipefail && tools/e2e/emulator.sh 2>&1 | tee /tmp/said/emulator.log
-      - run: python3 tools/e2e/steps.py /tmp/apk/*.apk
-        env: { TOKEN: "${{ github.token }}", OUT: /tmp/said }
+      - run: python3 tools/e2e/$(cat tools/e2e/which) /tmp/apk/*.apk
+        env: { OUT: /tmp/said, CRM_DEMO_LINK: "${{ secrets.CRM_DEMO_LINK }}" }
       - if: always()
         run: echo "commit $GITHUB_SHA ${{ job.status }}" >> /tmp/said/result.txt; tools/e2e/say.sh ci-android /tmp/said
         env: { TOKEN: "${{ github.token }}" }

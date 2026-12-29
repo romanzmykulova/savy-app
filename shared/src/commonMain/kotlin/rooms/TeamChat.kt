@@ -26,7 +26,7 @@ import kotlin.uuid.Uuid
  * Team Chat of one company: first what the phone has, the CRM behind it. While the app is seen one stream says "room 12 changed" and the
  * rest is asked by one's own right; without the stream the list is asked once a minute, as the page does.
  */
-class TeamChat(private val site: Site, private val folder: Folder, private val scope: CoroutineScope) {
+class TeamChat(private val site: Site, private val folder: Folder, private val scope: CoroutineScope, private val heard: (List<Room>) -> Unit = {}, private val readIn: (Int, Int) -> Unit = { _, _ -> }) {
     private val rooms = MutableStateFlow(folder.load<RoomList>(LIST) ?: RoomList())
     val list: StateFlow<RoomList> = rooms
     private val knows = MutableStateFlow(rooms.value.rooms.isNotEmpty())
@@ -44,6 +44,8 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     private val busy = Mutex()
     private var live: Work? = null
     private var bell = false
+    /** What the screen shows, and under it. */
+    @kotlin.concurrent.Volatile private var wanted = emptySet<Pair<Int, Int>>()
 
     init { scope.launch { queue.run { message -> took(message.room, listOf(message), emptyMap()) } } }
 
@@ -79,6 +81,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         }
         knows.value = true
         folder.save(LIST) { rooms.value }
+        heard(rooms.value.rooms)
         for ((at, column) in shown.value) {
             val room = answer.rooms.firstOrNull { it.id == at.first }
             if (at.second == 0 && (room == null || room.seq > column.seq || !column.fresh)) follow(at.first)
@@ -120,6 +123,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         if (now.keys != rooms.value.rooms.filter { !it.archived }.map { it.id }.toSet()) return refresh()
         rooms.update { was -> was.copy(rooms = was.rooms.map { r -> now[r.id]?.let { r.copy(seq = it.seq, unread = it.unread, calls = it.calls, lastAt = it.lastAt) } ?: r }) }
         folder.save(LIST) { rooms.value }
+        heard(rooms.value.rooms)
         for (room in shown.value.keys.map { it.first }.toSet()) if (shown.value.any { (at, column) -> at.first == room && (!column.fresh || (now[room]?.seq ?: 0) > column.seq) }) follow(room)
     }
 
@@ -127,9 +131,13 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
 
     /** What is on the screen, and under it: these columns are open and no other. */
     fun show(places: Set<Pair<Int, Int>>) {
+        wanted = places
         shown.update { it.filterKeys { at -> at in places } }
         places.sortedBy { it.second }.forEach { (room, root) -> open(room, root) }
     }
+
+    /** What lies on top of the screen; null = no column. */
+    val top: Pair<Int, Int>? get() = wanted.lastOrNull()
 
     /** Opens a room, or a thread: at once with what the phone has, then with what the CRM says. */
     fun open(room: Int, root: Int = 0) {
@@ -139,6 +147,13 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         val first = if (kept == null && root > 0) shown.value[room to 0]?.messages.orEmpty().filter { it.id == root } else emptyList()
         shown.update { it + ((room to root) to Column(room, root, kept?.messages ?: first, kept?.moreBefore ?: false, kept?.readTo ?: 0, kept?.seq ?: 0)) }
         scope.launch { follow(room) }
+    }
+
+    /** A notice came: what it is about is brought into the phone's files, so that a tap finds it there. Nothing is marked as read. */
+    suspend fun bring(room: Int, root: Int) {
+        val at = room to root; val was = shown.value[at] != null
+        if (!was) { val kept = folder.load<Kept>(file(room, root)); shown.update { if (it[at] != null) it else it + (at to Column(room, root, kept?.messages.orEmpty(), kept?.moreBefore ?: false, kept?.readTo ?: 0, kept?.seq ?: 0)) } }
+        try { follow(room); pulse() } finally { if (!was && at !in wanted) shown.update { it - at } }
     }
 
     /** What is new in a room and its open thread since the phone last knew. */
@@ -206,9 +221,9 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     // ── what the person does ───────────────────────────────────────────────
 
     @OptIn(ExperimentalUuidApi::class)
-    fun send(room: Int, root: Int, text: String) {
-        if (text.isBlank()) return
-        queue.add(Unsent(Uuid.random().toString(), room, root, text.trim(), Clock.System.now().toString()))
+    fun send(room: Int, root: Int, text: String, files: List<Attached> = emptyList()) {
+        if (text.isBlank() && files.isEmpty()) return
+        queue.add(Unsent(Uuid.random().toString(), room, root, text.trim(), Clock.System.now().toString(), files = files))
     }
 
     /** The person has seen the column up to a message. Told once for each new end; the mark only grows. */
@@ -216,12 +231,19 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         val column = shown.value[room to root] ?: return
         if (to <= column.readTo) return
         put(room to root) { it.copy(readTo = to) }
+        readIn(room, root)
         scope.launch {
             val mark = asked { site.post(if (root == 0) "rooms/$room/read" else "rooms/$room/threads/$root/read", buildJsonObject { put("to", to) }) }?.read<Marked>()
             // Not told: the next message, or the next opening, tells it.
             if (mark == null) { put(room to root) { it.copy(readTo = column.readTo) }; return@launch }
             if (root == 0) rooms.update { was -> was.copy(rooms = was.rooms.map { if (it.id == room) it.copy(unread = mark.unread, calls = mark.calls) else it }) }
         }
+    }
+
+    /** "Mark as read" in a notice, whatever is open. */
+    suspend fun marked(room: Int, root: Int, to: Int): Boolean {
+        if (asked { site.post(if (root == 0) "rooms/$room/read" else "rooms/$room/threads/$root/read", buildJsonObject { put("to", to) }) } == null) return false
+        pulse(); return true
     }
 
     /** null = no answer, or a refusal; whether the CRM is there is kept in [offline]. */

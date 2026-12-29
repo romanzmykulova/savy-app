@@ -13,7 +13,11 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.FileProvider
+import im.savy.app.push.AndroidBell
+import im.savy.app.push.Bell
 import im.savy.app.push.Notices
+import im.savy.app.push.SendJob
 import im.savy.app.store.Folder
 import im.savy.app.store.Vault
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +54,17 @@ class AndroidPhone(private val context: Context) : Phone {
             .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }))
         true
     } catch (_: ActivityNotFoundException) { false }
+
+    override val bell: Bell = AndroidBell(context)
+    override val build get() = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
+
+    override fun show(file: Path, mime: String): Boolean = try {
+        val type = mime.ifEmpty { "application/octet-stream" }
+        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.files", File(file.toString())), type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (_: ActivityNotFoundException) { false }
+
+    override fun sendLater() = SendJob.plan(context)
 }
 
 /** Sealed with a key that never leaves the phone's key store. A value that cannot be opened (a key gone with a restore) is none. */

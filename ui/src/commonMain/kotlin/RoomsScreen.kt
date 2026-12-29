@@ -73,7 +73,7 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
             }
         })
         SignedOut(savy, space, company)
-        if (offline) Line(words.offline)
+        if (offline) Line(words.offline) else Asks(savy, space, company)
         val foot = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         when {
             known && !company.about.features.teamChat && company.about.person.id > 0 && rooms.isEmpty() -> Middle(words.noTeamChat(company.name))

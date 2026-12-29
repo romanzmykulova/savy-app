@@ -3,7 +3,7 @@
 import http.server, json, os, re, statistics, subprocess, sys, threading, time, urllib.request
 from urllib.parse import quote
 from phone import *
-from other import Other, SITE
+from other import Other, HOST, SITE, clean
 
 room = {}
 long = {"ids": []}
@@ -21,93 +21,8 @@ def fill():
     except Exception as e: long["error"] = str(e)
 
 
-def reachable(minutes=6):
-    """Without the demo nothing here says anything about the app."""
-    end = time.time() + minutes * 60
-    while True:
-        try: urllib.request.urlopen(f"{SITE}/wp-json/crm/v1/app/hello", timeout=20).read(); return
-        except Exception as e:
-            print("the demo does not answer this machine:", e, flush=True)
-            if time.time() > end:
-                with open(f"{OUT}/result.txt", "w") as out: out.write(f"FAIL the demo does not answer this machine, nothing was tried: {e}\n")
-                raise SystemExit(1)
-            time.sleep(15)
-
-
 reachable()
 filler = threading.Thread(target=fill, daemon=True); filler.start()
-
-
-def hide_keyboard():
-    if "mInputShown=true" in shell("dumpsys input_method"): shell("input keyevent KEYCODE_BACK"); time.sleep(1)
-
-
-def gone(tag=None, contains=None, seconds=20):
-    end = time.time() + seconds
-    while time.time() < end:
-        if not any((tag is not None and n.get("resource-id") == tag) or (contains is not None and contains in n.get("text", "")) for n in nodes()): return
-        time.sleep(0.5)
-    raise AssertionError(f"still on the screen: {tag or contains}")
-
-
-def count(text): return sum(n.get("text") == text for n in nodes())
-def say(text): tap(tag="write"); shell("input text '" + text.replace(" ", "%s") + "'"); time.sleep(0.5); tap(tag="send")
-
-
-def back(): shell("input keyevent KEYCODE_BACK"); time.sleep(1)
-def home(): shell("input keyevent KEYCODE_HOME"); time.sleep(1.5)
-def front(): home(); launch(); time.sleep(2)
-def has(tag): return any(n.get("resource-id") == tag for n in nodes())
-def seen_on(contains): return any(contains in t for t in texts())
-def focused(): return next((l.strip() for l in shell("dumpsys window").splitlines() if "mCurrentFocus" in l), "")
-
-
-def to_list():
-    for _ in range(7):
-        if APP not in focused(): launch()
-        if has("rooms"): return
-        back()
-    raise AssertionError("no way back to the rooms")
-
-
-def swipe(a, b, c, d, ms=600): shell(f"input swipe {a} {b} {c} {d} {ms}"); time.sleep(0.8)
-
-
-def size():
-    w, h = map(int, re.findall(r"(\d+)x(\d+)", shell("wm size"))[-1])
-    return (h, w) if shell("settings get system user_rotation").strip() in ("1", "3") else (w, h)
-
-
-def older(): w, h = size(); swipe(w // 2, int(h * 0.35), w // 2, int(h * 0.68), 900)
-
-
-def open_room(name):
-    to_list()
-    w, h = size()
-    for _ in range(3): swipe(w // 2, int(h * 0.35), w // 2, int(h * 0.8), 200)
-    for _ in range(12):
-        n = next((n for n in nodes() if n.get("text") == name), None)
-        if n is not None: shell("input tap %d %d" % middle(n)); time.sleep(1.5); return
-        swipe(w // 2, int(h * 0.75), w // 2, int(h * 0.4))
-    raise AssertionError(f"no room in the list: {name}")
-
-
-def field(): return find(tag="write")
-def typed():
-    n = field(); return " ".join(t for m in n.iter("node") for t in [m.get("text")] if t)
-def type_in(text): tap(tag="write"); shell("input text '" + text.replace(" ", "%s") + "'"); time.sleep(0.8)
-def clear_field(): tap(tag="write"); shell("input keyevent KEYCODE_MOVE_END"); shell("input keyevent " + "KEYCODE_DEL " * 80); time.sleep(0.5); hide_keyboard()
-def turn(to): shell("settings put system accelerometer_rotation 0"); shell(f"wm user-rotation lock {to}"); shell(f"settings put system user_rotation {to}"); time.sleep(3)
-def upright():
-    """The phone held upright, and seen to be: a picture is taller than wide."""
-    turn(0)
-    for _ in range(20):
-        png = adb("exec-out", "screencap", "-p", binary=True); w, h = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
-        if h > w: return
-        time.sleep(1)
-    raise AssertionError(f"still sideways: {w}x{h}")
-def to_end():
-    if seen_on("To the newest message"): tap(contains="To the newest message")
 
 
 def trial(name, people=("Marcus Vega",)):
@@ -131,10 +46,7 @@ def numbers():
 
 @step("installs and opens")
 def _():
-    said = adb("install", "-r", sys.argv[1]); assert "Success" in said, said
-    # The browser's own welcome pages are not ours to try.
-    print(adb("root")); time.sleep(3); adb("wait-for-device")
-    shell("echo 'chrome --disable-fre --no-default-browser-check --no-first-run --disable-features=Translate' > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome; pm grant com.android.chrome android.permission.POST_NOTIFICATIONS")
+    install(sys.argv[1]); let_in()
     launch(); find(tag="address"); picture("01-first")
 
 
@@ -145,7 +57,7 @@ def _():
 
 @step("the browser closed without an answer, once more, then Do not connect")
 def _():
-    write("address", "naukazku.cz"); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=60); hide_keyboard()
+    write("address", HOST); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=60); hide_keyboard()
     for _ in range(4):
         back()
         if APP + "/" in focused(): break
@@ -157,7 +69,7 @@ def _():
 
 @step("signs in through the browser")
 def _():
-    write("address", "naukazku.cz"); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=60); picture("03-browser"); hide_keyboard()
+    write("address", HOST); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=60); picture("03-browser"); hide_keyboard()
     tap(contains="Marcus Vega"); find(contains="Savy", seconds=40); time.sleep(4); picture("04-question")
     tap(contains="ipojit" if any("ipojit" in n.get("text", "") for n in nodes()) else "Connect"); find(tag="rooms", seconds=40); picture("05-rooms")
 
@@ -409,7 +321,7 @@ def _():
             if not came: launch()
             time.sleep(2); said.append(f"link {i}: app came forward {came}, still on rooms {has('rooms')}"); assert has("rooms"), (i, texts())
         came = follow(0); time.sleep(2); picture("i3-add-link"); assert came, "the good link did not open the app"
-        value = " ".join(texts()); audit("add by link"); assert "naukazku.cz" in value and has("address"), value
+        value = " ".join(texts()); audit("add by link"); assert HOST in value and has("address"), value
         said.append("good link: address in the field, nothing connected by itself")
         hide_keyboard(); back(); time.sleep(1); said.append(f"back from it: rooms {has('rooms')}")
     finally: server.shutdown(); shell("am force-stop com.android.chrome") 
@@ -418,7 +330,7 @@ def _():
 
 @step("the same company added twice")
 def _():
-    upright(); to_list(); tap(tag="companies"); tap(tag="another"); write("address", "naukazku.cz"); shell("input keyevent KEYCODE_ENTER")
+    upright(); to_list(); tap(tag="companies"); tap(tag="another"); write("address", HOST); shell("input keyevent KEYCODE_ENTER")
     end = time.time() + 60
     while time.time() < end and not seen_on("ipojit"):
         if seen_on("Log in as Worker"): tap(contains="Marcus Vega")
@@ -459,6 +371,6 @@ def _():
 
 crash = [l for l in adb("logcat", "-d", "-b", "crash").splitlines() if APP in l]
 results.append(("FAIL" if crash else "PASS") + f" no crash {crash[:5]}")
-with open(f"{OUT}/app.log", "w") as f: f.write("\n".join(l for l in adb("logcat", "-d").splitlines() if re.search(r"AndroidRuntime|im\.savy", l))[-40000:])
-with open(f"{OUT}/result.txt", "w") as f: f.write("\n".join(results) + "\n")
+with open(f"{OUT}/app.log", "w") as f: f.write(clean("\n".join(l for l in adb("logcat", "-d").splitlines() if re.search(r"AndroidRuntime|im\.savy\.app", l))[-40000:]))
+with open(f"{OUT}/result.txt", "w") as f: f.write(clean("\n".join(results) + "\n"))
 done()

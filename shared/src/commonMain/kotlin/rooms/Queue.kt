@@ -1,5 +1,6 @@
 package im.savy.app.rooms
 
+import im.savy.app.net.Answer
 import im.savy.app.net.Site
 import im.savy.app.store.Folder
 import kotlinx.coroutines.CancellationException
@@ -7,9 +8,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -23,8 +27,15 @@ class Queue(private val site: Site, private val folder: Folder) {
     private val knock = Channel<Unit>(Channel.CONFLATED)
 
     fun add(message: Unsent) { change { it + message }; wake() }
-    fun drop(key: String) = change { list -> list.filter { it.key != key } }
+    fun drop(key: String) {
+        val gone = all.value.firstOrNull { it.key == key }
+        change { list -> list.filter { it.key != key } }
+        gone?.files?.forEach { erase(it) }
+    }
     fun again(key: String) { change { list -> list.map { if (it.key == key) it.copy(refused = "") else it } }; wake() }
+
+    /** Is there anything that could still go? */
+    val goes: Boolean get() = all.value.distinctBy { it.room }.any { it.refused.isEmpty() }
 
     /** The phone is online again, or somebody opened the app: try now, do not wait the pause out. */
     fun wake() { knock.trySend(Unit) }
@@ -54,7 +65,8 @@ class Queue(private val site: Site, private val folder: Folder) {
                 Came.Later -> failing.update { it + next.key }
             }
             if (moved) { pause = FIRST; continue }
-            eyes.first { it }
+            // Nobody looks: tried again only when something says so, the phone online again or the app seen.
+            if (!eyes.value) { knock.receive(); pause = FIRST; continue }
             if (withTimeoutOrNull(pause) { knock.receive() } != null) delay(FIRST / 4)
             pause = (pause * 2).coerceAtMost(LONGEST)
         }
@@ -63,17 +75,31 @@ class Queue(private val site: Site, private val folder: Folder) {
     private sealed interface Came { data class There(val message: Message) : Came; data class Refused(val why: String) : Came; data object Later : Came }
 
     private suspend fun send(it: Unsent): Came {
+        val ids = ArrayList<Int>()
+        for (file in it.files) {
+            if (file.id > 0) { ids += file.id; continue }
+            if (!SystemFileSystem.exists(Path(file.path))) continue
+            val answer = try { site.upload("rooms/files", Path(file.path), file.name, file.mime) } catch (e: CancellationException) { throw e } catch (_: Exception) { return Came.Later }
+            val stored = answer.read<FileOf>()?.id ?: 0
+            if (!answer.ok || stored == 0) return if (waits(answer)) Came.Later else Came.Refused(file.name + ": " + answer.message.ifEmpty { answer.code })
+            // Kept at once: after a cut line this file is not sent twice.
+            change { list -> list.map { m -> if (m.key == it.key) m.copy(files = m.files.map { f -> if (f.path == file.path) f.copy(id = stored) else f }) else m } }
+            ids += stored
+        }
+        if (it.text.isEmpty() && ids.isEmpty()) return Came.Refused("")
         val answer = try {
-            site.post("rooms/${it.room}/messages?md=1", buildJsonObject { put("text", it.text); put("root", it.root); put("client_key", it.key) })
+            site.post("rooms/${it.room}/messages?md=1", buildJsonObject { put("text", it.text); put("root", it.root); put("client_key", it.key); if (ids.isNotEmpty()) put("files", JsonArray(ids.map(::JsonPrimitive))) })
         } catch (e: CancellationException) { throw e } catch (_: Exception) { return Came.Later }
         val message = answer.read<Message>()
         return when {
             answer.ok && message != null -> Came.There(message)
-            // Too fast, signed out, a fault, or a page of something between us and the CRM: not a word about this message.
-            answer.status == 429 || answer.status == 401 || answer.status >= 500 || answer.code.isEmpty() -> Came.Later
+            waits(answer) -> Came.Later
             else -> Came.Refused(answer.message.ifEmpty { answer.code })
         }
     }
+
+    /** Too fast, signed out, a fault, or a page of something between us and the CRM: not a word about this message. */
+    private fun waits(answer: Answer) = answer.status == 429 || answer.status == 401 || answer.status >= 500 || answer.code.isEmpty()
 
     private fun change(by: (List<Unsent>) -> List<Unsent>) { all.update(by); folder.save(FILE) { all.value }; failing.update { was -> was.filterTo(HashSet()) { key -> all.value.any { it.key == key } } } }
 

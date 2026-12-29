@@ -26,6 +26,10 @@ data class About(
     val language: String = "",
     val features: Features = Features(),
     @SerialName("push_key") val pushKey: String = "",
+    /** The number this phone rings under; 0 = the CRM knows no address of it. */
+    val device: Int = 0,
+    /** Whether what rang elsewhere still should is to be asked. */
+    val ask: Boolean = false,
     val colours: Colours = Colours(),
 )
 

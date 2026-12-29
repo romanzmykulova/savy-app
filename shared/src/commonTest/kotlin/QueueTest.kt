@@ -8,8 +8,11 @@ import io.ktor.http.content.TextContent
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.buffered
 import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
+import kotlinx.io.writeString
 import kotlin.random.Random
 import kotlin.test.*
 
@@ -35,6 +38,21 @@ class QueueTest {
         assertEquals(listOf("k1", "k1", "k1", "k1", "k2"), asked.map { it.substringAfter("client_key\":\"").substringBefore('"') })
         assertEquals(1, sent.size); assertEquals(listOf("k2", "k3"), queue.waiting.value.map { it.key }, "a refused one is never overtaken"); assertEquals("The room is archived.", queue.waiting.value[0].refused)
         assertEquals("k2", Queue(site, folder).waiting.value[0].key)
+    }
+
+    /** A file the CRM has already is not sent once more when the message after it is lost, nor when the app was ended between them. */
+    @Test fun aFileGoesOnce() = runTest {
+        val at = Path(SystemTemporaryDirectory, "savy-file-${Random.nextLong()}"); SystemFileSystem.sink(at).buffered().use { it.writeString("picture") }
+        val asked = ArrayList<String>(); var fail = 1
+        val site = Site("https://crm.example.com", HttpClient(MockEngine { q ->
+            val text = q.body as? TextContent; asked += text?.text ?: "file"
+            if (text == null) respond("""{"data":{"id":77,"name":"a.jpg"}}""", io.ktor.http.HttpStatusCode.Created)
+            else if (fail-- > 0) throw kotlinx.io.IOException("cut") else respond("""{"data":{"id":9,"room":1,"seq":5}}""", io.ktor.http.HttpStatusCode.Created)
+        }))
+        val ended = Queue(site, folder); ended.add(Unsent("k", 1, 0, "", "", files = listOf(Attached(at.toString(), "a.jpg", "image/jpeg", 7))))
+        launch { ended.run { } }.let { first -> ended.stuck.first { it.isNotEmpty() }; first.cancel() }
+        val again = Queue(site, folder); val work = launch { again.run { } }; again.waiting.first { it.isEmpty() }; work.cancel()
+        assertEquals(1, asked.count { it == "file" }, asked.toString()); assertTrue("\"files\":[77]" in asked.last(), asked.last()); assertFalse(SystemFileSystem.exists(at), "our copy goes with it")
     }
 
     /** Many at once: the file ends as what is true. */

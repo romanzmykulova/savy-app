@@ -27,7 +27,7 @@ class Lock {
 }
 
 /** Files of one owner, a company or the app itself, as JSON. A file that cannot be read is none: the CRM has it all. */
-class Folder(private val at: Path) {
+class Folder(val at: Path) {
     @PublishedApi internal val lock = Lock()
 
     fun inside(name: String) = Folder(Path(at, percent(name)))

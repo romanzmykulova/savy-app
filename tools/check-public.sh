@@ -28,7 +28,7 @@ check() { # check <text>
   got=$(grep -aE -- '-----BEGI[N] [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{30}|github_pa[t]_|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30}|xox[bp]-|sk-an[t]-' <<<"$new"); [ -z "$got" ] || say "a key" "$got"
   got=$(grep -aiE '^(Co-Authored-By|Claude-Session|.*Generated with \[?Claude)' <<<"$new"); [ -z "$got" ] || say "an attribution line" "$got"
   # Hosts of ours and of others: only the ones named here may stand in the code.
-  got=$(grep -aoiE '\b([a-z0-9-]+\.)+(cz|im|sk|ai)\b' <<<"$new" | sort -u | grep -viE '^((www\.)?savy\.im|im\.savy|naukazku\.cz)$'); [ -z "$got" ] || say "a host that is not on the list" "$got"
+  got=$(grep -aoiE '\b([a-z0-9-]+\.)+(cz|im|sk|ai)\b' <<<"$new" | sort -u | grep -viE '^((www\.)?savy\.im|im\.savy|demo(-cs)?\.savy\.im)$'); [ -z "$got" ] || say "a host that is not on the list" "$got"
   got=$(grep -aoE '^\+.*\b(([0-9]{1,3}\.){3}[0-9]{1,3})\b' <<<"$new" | grep -vE '127\.0\.0\.1|0\.0\.0\.0|10\.0\.2\.2|192\.168\.1\.1'); [ -z "$got" ] || say "an address of a machine" "$got"
 }
 

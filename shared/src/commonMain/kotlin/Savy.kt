@@ -17,6 +17,16 @@ import im.savy.app.net.SESSION_COOKIE
 import im.savy.app.net.Site
 import im.savy.app.net.SiteSession
 import im.savy.app.net.lenient
+import im.savy.app.net.APP_PAGE
+import im.savy.app.net.Answer
+import im.savy.app.net.Newest
+import im.savy.app.net.newest
+import im.savy.app.push.Bell
+import im.savy.app.push.PushAddress
+import im.savy.app.push.PushNotice
+import im.savy.app.push.Table
+import im.savy.app.rooms.Attachments
+import im.savy.app.rooms.FileOf
 import im.savy.app.rooms.TeamChat
 import im.savy.app.store.Folder
 import im.savy.app.store.Vault
@@ -32,7 +42,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import kotlin.time.Clock
 
 /** What only the phone itself can do. */
@@ -43,13 +61,26 @@ interface Phone {
     val name: String
     /** Opens a page in the phone's browser, over the app; false = there is none. */
     fun browse(url: String): Boolean
+    /** What rings. */
+    val bell: Bell get() = Bell.None
+    /** The number of this version; 0 = whoever holds it gets its versions elsewhere. */
+    val build: Int get() = 0
+    /** Shows a file of ours in the app the person has for such files. false = there is none. */
+    fun show(file: Path, mime: String): Boolean = false
+    /** Something was not sent and nobody looks: the phone calls [Savy.flush] once it is online. */
+    fun sendLater() {}
 }
 
 /** One company at work: its client, its session, its files, its rooms. Two never share any of them. */
-class Space(first: Company, private val files: Folder, cookie: String?, on: CoroutineDispatcher) {
+class Space(private val first: Company, private val files: Folder, cookie: String?, on: CoroutineDispatcher, private val phone: Phone) {
     val scope = CoroutineScope(SupervisorJob() + on)
     val site = Site(first.address).apply { if (cookie != null) session = SiteSession("$SESSION_COOKIE=$cookie") }
-    val chat = TeamChat(site, files, scope)
+    private val bell get() = phone.bell
+    val chat: TeamChat = TeamChat(site, files, scope,
+        // Read elsewhere: its notice goes here too.
+        heard = { rooms -> val standing = bell.standing(first.address); if (standing.isNotEmpty()) rooms.filter { !it.unread && (it.id to 0) in standing }.forEach { bell.clear(first.address, it.id, 0) } },
+        readIn = { room, root -> bell.clear(first.address, room, root) })
+    val attached = Attachments(files)
     /** What was begun and not sent, by its place. */
     val drafts = HashMap<String, String>()
     internal val company = MutableStateFlow(first)
@@ -60,13 +91,91 @@ class Space(first: Company, private val files: Folder, cookie: String?, on: Coro
         try {
             site.get("app/me").read<About>()?.let { about -> company.update { it.copy(about = about) } }
             val today = Clock.System.now().epochSeconds / 86_400
-            if (files.load<Long>(RENEWED) != today && site.post("app/renew").ok) files.save(RENEWED) { today }
+            ring()
+            if (files.load<Long>(RENEWED) != today && site.post("app/renew").ok) { files.save(RENEWED) { today }; tidy() }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* as it was; asked again at the next return */ }
     }
 
+    // ── ringing ────────────────────────────────────────────────────────────
+
+    /** Where this phone rings for the company. [told] = the CRM has it; [again] = it had lost it once and was told the same address anew. */
+    @Serializable private data class Rings(val address: PushAddress = PushAddress(), val key: String = "", val told: Boolean = false, val again: Boolean = false)
+    private val ringing = Mutex()
+
+    /** Brings the phone, the CRM and what the person allows together. */
+    internal suspend fun ring(): Unit = ringing.withLock {
+        val about = company.value.about; val was = files.load<Rings>(RINGS)
+        if (!about.features.push || about.pushKey.isEmpty()) return
+        if (!bell.may()) {
+            // A notice that cannot be shown is none: the CRM tells the person another way.
+            if (about.device > 0 && site.delete("phone/devices/${about.device}").ok) { device(0); was?.let { r -> files.save(RINGS) { r.copy(told = false, again = false) } } }
+            return
+        }
+        when {
+            was == null || was.key != about.pushKey || was.address.endpoint.isEmpty() -> bell.ask(first.address, about.pushKey, was != null)
+            !was.told -> tell(was, "")
+            about.device > 0 -> if (was.again) files.save(RINGS) { was.copy(again = false) }
+            !was.again -> tell(was.copy(again = true), "")
+            // Told twice and lost twice: that address is dead.
+            else -> { files.drop(RINGS); bell.ask(first.address, about.pushKey, true) }
+        }
+    }
+
+    /** The phone has an address for this company, the first one or another one than before. */
+    internal suspend fun addressed(address: PushAddress): Unit = ringing.withLock {
+        val was = files.load<Rings>(RINGS); val key = company.value.about.pushKey
+        if (was?.address == address && was.key == key && was.told) return
+        val now = Rings(address, key); files.save(RINGS) { now }
+        try { tell(now, was?.address?.endpoint.orEmpty()) } catch (e: CancellationException) { throw e } catch (_: Exception) { /* told at the next return */ }
+    }
+
+    private suspend fun tell(now: Rings, before: String) {
+        val answer = site.post("phone/devices", buildJsonObject { put("endpoint", now.address.endpoint); put("p256dh", now.address.p256dh); put("auth", now.address.auth); put("name", phone.name); if (before.isNotEmpty()) put("before", before) })
+        val id = (answer.data as? JsonObject)?.get("id")?.jsonPrimitive?.intOrNull ?: return
+        if (answer.ok) { files.save(RINGS) { now.copy(told = true) }; device(id) }
+    }
+
+    private fun device(id: Int) = company.update { it.copy(about = it.about.copy(device = id)) }
+
+    /** The person's table of notifications there; null = no answer. */
+    suspend fun table(): Table? = answered { site.get("app/notices") }
+    suspend fun choose(row: String, channel: String, on: Boolean): Table? = answered { site.post("app/notices", buildJsonObject { put("row", row); put("channel", channel); put("on", on) }) }
+    /** The answer to "only here, or in both". */
+    suspend fun ringIn(both: Boolean): Table? = answered { site.post("app/ring", buildJsonObject { put("where", if (both) "both" else "app") }) }?.also { company.update { c -> c.copy(about = c.about.copy(ask = false)) } }
+    suspend fun tryNotice(): Boolean = try { site.post("phone/test", buildJsonObject { put("id", company.value.about.device) }).ok } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    private suspend fun answered(call: suspend () -> Answer): Table? = try { call().read<Table>() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    // ── files ──────────────────────────────────────────────────────────────
+
+    /** Where what the person chose waits until it is sent. */
+    val outbox: Path get() = Path(files.at, "out")
+    private val loading = Mutex()
+
+    /** Once a day: the pictures of the newest messages stay, copies made for other apps go. */
+    private fun tidy() {
+        files.inside("opened").clear()
+        val pictures = files.inside("pictures"); pictures.names().sortedByDescending { it.toIntOrNull() ?: 0 }.drop(300).forEach(pictures::drop)
+    }
+
+    /** The picture of a message as the phone has it, or once it does. null = there is none to be had now. */
+    suspend fun picture(file: FileOf): Path? {
+        val at = Path(Path(files.at, "pictures"), "${file.id}")
+        if (SystemFileSystem.exists(at)) return at
+        return loading.withLock { if (SystemFileSystem.exists(at) || had(file, at, PICTURE)) at else null }
+    }
+
+    /** Into the app the person has for such files; false = it could not be had, or nothing shows it. */
+    suspend fun open(file: FileOf): Boolean {
+        val name = file.name.map { if (it == '/' || it == '\\' || it < ' ') '_' else it }.joinToString("").trimStart('.').ifEmpty { "file" }
+        val at = Path(Path(Path(files.at, "opened"), "${file.id}"), name)
+        return (SystemFileSystem.exists(at) || had(file, at, FILE)) && phone.show(at, file.mime)
+    }
+
+    private suspend fun had(file: FileOf, at: Path, most: Long) = try { site.download(file.url, at, most) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+
     /** Nothing of it writes any more when this comes back. */
     internal suspend fun end() { chat.seen(false); scope.coroutineContext[Job]!!.cancelAndJoin(); site.client.close() }
-    private companion object { const val RENEWED = "renewed.json" }
+    private companion object { const val RENEWED = "renewed.json"; const val RINGS = "rings.json"; const val PICTURE = 15_000_000L; const val FILE = 200_000_000L }
 }
 
 /** Where a sign-in stands. */
@@ -82,7 +191,7 @@ sealed interface Signing {
 
 /** The app behind its screens: the companies of the person, the one that is open, signing in and out. */
 class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
-    @Serializable private data class Kept(val companies: List<Company> = emptyList(), val open: String = "", val asPhone: Boolean = false)
+    @Serializable private data class Kept(val companies: List<Company> = emptyList(), val open: String = "", val asPhone: Boolean = false, val notNow: Long = 0)
     /** What went out to the browser: with the name, so that the company has one before it was asked. */
     @Serializable private data class Away(val attempt: Attempt, val name: String)
 
@@ -102,12 +211,13 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     /** Is the app before somebody's eyes? */
     val isSeen: StateFlow<Boolean> = eyes
     private val phoneLook = MutableStateFlow(false)
+    private var silentSince = 0L
     /** Light and dark as the phone has it, instead of as the person has it in each CRM. */
     val asPhone: StateFlow<Boolean> = phoneLook
 
     init {
         val kept = phone.files.load<Kept>(FILE) ?: Kept()
-        phoneLook.value = kept.asPhone
+        phoneLook.value = kept.asPhone; silentSince = kept.notNow
         which.value = kept.open.ifEmpty { kept.companies.firstOrNull()?.address.orEmpty() }
         all.value = kept.companies.map { start(it, phone.vault.get(it.address)) }
         // Not before all are there: the first to be watched would write a list without the others.
@@ -118,18 +228,97 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     private fun start(company: Company, cookie: String?): Space {
         val files = phone.files.inside(company.host); val person = company.about.person.id
         if (files.load<Int>(OWNER) != person) { files.clear(); files.save(OWNER) { person } }
-        return Space(company, files, cookie, on)
+        return Space(company, files, cookie, on, phone)
     }
 
     private fun watch(space: Space) { space.scope.launch { space.now.collect { keep() } } }
 
-    private fun keep() = phone.files.save(FILE) { Kept(all.value.map { it.now.value }, which.value, phoneLook.value) }
+    private fun keep() = phone.files.save(FILE) { Kept(all.value.map { it.now.value }, which.value, phoneLook.value, silentSince) }
 
     /** The app came before somebody's eyes, or left them. */
     fun seen(on: Boolean) {
         eyes.value = on
         all.value.forEach { it.chat.seen(on && it.site.session != null) }
-        if (on) all.value.forEach { space -> space.scope.launch { space.ask() } }
+        if (on) { all.value.forEach { space -> space.scope.launch { space.ask() } }; scope.launch { look() } }
+        else if (all.value.any { it.chat.queue.goes }) phone.sendLater()
+    }
+
+    /** The person let the app ring, or took it back. */
+    fun mayRing() = all.value.forEach { space -> space.scope.launch { space.ask() } }
+    val rings get() = phone.bell.may()
+    /** "Not now" holds for a month. */
+    val asksToRing get() = Clock.System.now().epochSeconds / 86_400 - silentSince >= 30
+    fun notNow() { silentSince = Clock.System.now().epochSeconds / 86_400; keep() }
+
+    // ── notices ────────────────────────────────────────────────────────────
+
+    /** Where a notice led. */
+    data class Place(val company: String, val room: Int, val root: Int)
+    private val led = MutableStateFlow<Place?>(null)
+    val leads: StateFlow<Place?> = led
+    fun arrivedAt(place: Place) { led.compareAndSet(place, null) }
+
+    private fun of(company: String) = all.value.firstOrNull { it.now.value.address == company }
+
+    /** The phone's answer to [Bell.ask]. */
+    fun addressed(company: String, address: PushAddress) { of(company)?.let { it.scope.launch { it.addressed(address) } } }
+
+    /** Is what a notice is about before the person's eyes? Then nothing rings. */
+    fun isBefore(company: String, notice: PushNotice): Boolean = eyes.value && which.value == company && notice.data.room > 0 && of(company)?.chat?.top == notice.data.room to notice.data.thread
+
+    /** How a company looks in a notice: its name where there are more, and its main colour. null = it is not here any more. */
+    fun lookOf(company: String): Pair<String, String>? = of(company)?.now?.value?.let { c -> (if (all.value.size > 1) c.name else "") to c.about.colours.let { if (it.mode == "dark") it.dark else it.light }["primary"].orEmpty() }
+
+    /** A notice is on the screen, or was not needed there ([shown]): the CRM hears of it, and what it is about comes into the phone. */
+    suspend fun arrived(company: String, notice: PushNotice, shown: Boolean) {
+        val space = of(company) ?: return phone.bell.forget(company)
+        // Counted by the word alone: whoever is signed in says nothing here.
+        if (shown && notice.data.token.isNotEmpty()) for (turn in 1..3) {
+            try { if (space.site.open("phone/arrived", buildJsonObject { put("token", notice.data.token) }).status < 500) break } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            kotlinx.coroutines.delay(1_000)
+        }
+        if (notice.data.room > 0) space.chat.bring(notice.data.room, notice.data.thread)
+    }
+
+    /** The person tapped a notice. */
+    fun tapped(company: String, notice: PushNotice) {
+        val space = of(company) ?: return
+        if (notice.data.token.isNotEmpty()) space.scope.launch { try { space.site.open("phone/arrived", buildJsonObject { put("token", notice.data.token); put("opened", true) }) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+        open(company)
+        if (notice.data.room > 0) led.value = Place(company, notice.data.room, notice.data.thread)
+        else if (notice.data.url.startsWith("$company/")) phone.browse(notice.data.url)
+    }
+
+    /** Written in a notice: it goes the way of every message, and what was answered was read. */
+    suspend fun answer(company: String, room: Int, root: Int, message: Int, text: String) {
+        val space = of(company) ?: return
+        space.chat.send(room, root, text)
+        space.scope.launch { space.chat.marked(room, root, message) }
+        if (!flush(8_000)) phone.sendLater()
+    }
+
+    suspend fun marked(company: String, room: Int, root: Int, message: Int): Boolean = of(company)?.chat?.marked(room, root, message) ?: false
+
+    /** Sends what waits, everywhere. true = nothing is left that could go. */
+    suspend fun flush(within: Long): Boolean {
+        all.value.forEach { it.chat.queue.wake() }
+        return withTimeoutOrNull(within) { while (all.value.any { it.chat.queue.goes }) kotlinx.coroutines.delay(200); true } ?: false
+    }
+
+    // ── a newer version ────────────────────────────────────────────────────
+
+    @Serializable private data class Looked(val day: Long = 0, val newest: Newest = Newest())
+    private val newer = MutableStateFlow(phone.files.load<Looked>(LOOKED)?.newest?.takeIf { it.code > phone.build && phone.build > 0 }?.version.orEmpty())
+    /** The version people can have and this phone has not; '' = this is it. */
+    val news: StateFlow<String> = newer
+    fun getNews() { phone.browse(APP_PAGE) }
+
+    private suspend fun look() {
+        val today = Clock.System.now().epochSeconds / 86_400
+        if (phone.build == 0 || phone.files.load<Looked>(LOOKED)?.day == today) return
+        val now = newest() ?: return
+        phone.files.save(LOOKED) { Looked(today, now) }
+        newer.value = if (now.code > phone.build) now.version else ""
     }
 
     /** The phone is online again. */
@@ -197,7 +386,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         val space = all.value.firstOrNull { it.now.value.address == address } ?: return
         all.update { list -> list.filter { it !== space } }
         if (which.value == address) which.value = all.value.firstOrNull()?.now?.value?.address.orEmpty()
-        phone.vault.put(address, null); keep()
+        phone.vault.put(address, null); keep(); phone.bell.forget(address)
         val session = space.site.session
         scope.launch {
             one.withLock { space.end(); if (all.value.none { it.now.value.address == address }) phone.files.inside(space.now.value.host).clear() }
@@ -206,5 +395,5 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         }
     }
 
-    private companion object { const val FILE = "companies.json"; const val AWAY = "sign-in"; const val OWNER = "owner.json" }
+    private companion object { const val FILE = "companies.json"; const val AWAY = "sign-in"; const val OWNER = "owner.json"; const val LOOKED = "newest.json" }
 }
