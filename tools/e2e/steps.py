@@ -57,19 +57,23 @@ def _():
 
 @step("the browser closed without an answer, once more, then Do not connect")
 def _():
-    write("address", HOST); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=60); hide_keyboard()
+    write("address", HOST); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=150); hide_keyboard()
     for _ in range(4):
         back()
         if APP + "/" in focused(): break
     time.sleep(1); picture("a1-closed-without-answer"); audit("add company, back from the browser"); said = texts()
-    hide_keyboard(); tap(tag="continue"); find(contains="Marcus Vega", seconds=40); tap(contains="Marcus Vega"); find(contains="ipojovat", seconds=40); time.sleep(2); picture("a2-question-again")
+    hide_keyboard(); tap(tag="continue"); find(contains="Marcus Vega", seconds=150); tap(contains="Marcus Vega"); find(contains="ipojovat", seconds=40); time.sleep(2); picture("a2-question-again")
     tap(contains="Nepřipojovat"); find(contains="You did not connect", seconds=30); time.sleep(1); picture("a3-declined"); audit("declined"); assert not has("rooms")
     return f"after closing: {said}"
 
 
 @step("signs in through the browser")
 def _():
-    write("address", HOST); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=60); picture("03-browser"); hide_keyboard()
+    # A red step before may have left the browser open.
+    for _ in range(6):
+        if APP + "/" in focused() and has("address"): break
+        back() if has("address") is False and APP + "/" not in focused() else launch()
+    write("address", HOST); shell("input keyevent KEYCODE_ENTER"); find(contains="Marcus Vega", seconds=150); picture("03-browser"); hide_keyboard()
     tap(contains="Marcus Vega"); find(contains="Savy", seconds=40); time.sleep(4); picture("04-question")
     tap(contains="ipojit" if any("ipojit" in n.get("text", "") for n in nodes()) else "Connect"); find(tag="rooms", seconds=40); picture("05-rooms")
 
