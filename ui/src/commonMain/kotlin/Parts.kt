@@ -32,7 +32,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -42,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -80,13 +80,13 @@ import kotlinx.io.files.Path
 /** The organization whose page this is: faces and marks come from there. */
 val LocalSpace = staticCompositionLocalOf<Space?> { null }
 
-/** A page: the bar in the organization's colours, and the sheet that lies over it. */
+/** A page: the bar in the organization's colours, and the sheet that lies over it. [bare] = the sheet alone, where every line counts; it stays the same sheet, or a field in it would lose the keyboard. */
 @Composable
-fun Page(bar: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Page(bar: @Composable () -> Unit, bare: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val top = LocalBar.current ?: MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().background(top.surfaceContainer)) {
-        bar()
-        Surface(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), color = MaterialTheme.colorScheme.background) { Column(Modifier.fillMaxSize(), content = content) }
+        if (bare) Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) else bar()
+        Surface(Modifier.weight(1f).fillMaxWidth(), shape = if (bare) RectangleShape else RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), color = MaterialTheme.colorScheme.background) { Column(Modifier.fillMaxSize(), content = content) }
     }
 }
 

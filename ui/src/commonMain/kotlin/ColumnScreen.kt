@@ -228,11 +228,10 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         if (about?.can?.write == false) Text(words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Composer(space, "$room/$root", tight) { text, files -> follows = true; settled = true; chat.send(room, root, text, files) }
     }
-    if (tight) Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)), content = talk)
-    else Page({
+    Page({
         Bar(if (root > 0) words.thread else about?.title.orEmpty(), if (root > 0) about?.title.orEmpty() else about?.let { if (it.direct && it.people <= 2) "" else words.people(it.people) }.orEmpty(), back,
             start = { if (root == 0 && about != null) Box(Modifier.padding(end = 11.dp)) { RoomFace(about, list.people, 38.dp) } })
-    }, talk)
+    }, tight, talk)
 }
 
 private fun dayOf(date: LocalDate, words: Words): String {
