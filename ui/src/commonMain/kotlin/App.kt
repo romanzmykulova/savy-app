@@ -41,6 +41,8 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
     LaunchedEffect(leads) { leads?.let { to -> path = if (to.room == 0) "" else "room/${to.room}" + (if (to.root > 0) "\nthread/${to.room}/${to.root}" else ""); savy.arrivedAt(to) } }
     // A page of a CRM handed its address over, or a company was added: the places before are nobody's any more.
     LaunchedEffect(offered) { if (offered.isNotEmpty()) path = "add" }
+    // Signed out of the last one: whoever signs in again begins at the rooms.
+    LaunchedEffect(space == null) { if (space == null && offered.isEmpty()) path = "" }
     LaunchedEffect(open, space) { if (path == "add" || path.endsWith("\nadd")) { if (space != null && offered.isEmpty()) path = "" } }
 
     SavyTheme(company?.about?.colours ?: Colours(), asPhone) {

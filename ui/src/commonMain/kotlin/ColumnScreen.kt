@@ -134,11 +134,12 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     // A finger on the list, ↓ or a message sent: from then on nothing leads back to the old place.
     LaunchedEffect(at) { at.interactionSource.interactions.collect { if (it is DragInteraction.Start) settled = true } }
     LaunchedEffect(at) {
-        snapshotFlow { if (placed && settled && !follows) at.layoutInfo.visibleItemsInfo else null }.collect { rows ->
+        snapshotFlow {
             // Rows that are no message (a day, a line) have no name that lasts: the lowest message counts, and how far it stands from the edge.
-            val now = shownNow; val row = rows?.firstOrNull { now.getOrNull(it.index) is Shown.Said } ?: return@collect
-            place = (now[row.index] as Shown.Said).message.id; into = -row.offset
-        }
+            // Read here, as numbers: the list moves its rows in place and calls them the same ones.
+            if (!placed || !settled || follows) null
+            else at.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { row -> (row.key as? String)?.takeIf { it.startsWith("m") }?.drop(1)?.toIntOrNull()?.let { it to -row.offset } }
+        }.collect { if (it != null) { place = it.first; into = it.second } }
     }
     LaunchedEffect(column.fresh, offline) {
         suspend fun stand() {

@@ -53,6 +53,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 /** What only the phone itself can do. */
 interface Phone {
@@ -100,9 +101,12 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
 
     // ── ringing ────────────────────────────────────────────────────────────
 
-    /** Where this phone rings for the company. [told] = the CRM has it; [again] = it had lost it once and was told the same address anew. */
-    @Serializable private data class Rings(val address: PushAddress = PushAddress(), val key: String = "", val told: Boolean = false, val again: Boolean = false, val before: String = "")
+    /** Where this phone rings for the company. [told] = the CRM has it. */
+    @Serializable private data class Rings(val address: PushAddress = PushAddress(), val key: String = "", val told: Boolean = false, val before: String = "")
     private val ringing = Mutex()
+    /** When the phone was asked for an address, or the CRM told of one. Asked twice at once, Google gives two and only the later one lives, whichever arrives first. */
+    private var lately: TimeSource.Monotonic.ValueTimeMark? = null
+    private val waits get() = lately?.let { it.elapsedNow().inWholeSeconds < 30 } == true
 
     /** Brings the phone, the CRM and what the person allows together. */
     internal suspend fun ring(): Unit = ringing.withLock {
@@ -110,16 +114,16 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
         if (!about.features.push || about.pushKey.isEmpty()) return
         if (!bell.may()) {
             // A notice that cannot be shown is none: the CRM tells the person another way.
-            if (about.device > 0 && site.delete("phone/devices/${about.device}").ok) { device(0); was?.let { r -> files.save(RINGS) { r.copy(told = false, again = false) } } }
+            if (about.device > 0 && site.delete("phone/devices/${about.device}").ok) { device(0); was?.let { r -> files.save(RINGS) { r.copy(told = false) } } }
             return
         }
         when {
-            was == null || was.key != about.pushKey || was.address.endpoint.isEmpty() -> bell.ask(first.address, about.pushKey, was != null)
+            was == null || was.key != about.pushKey || was.address.endpoint.isEmpty() -> if (!waits) { lately = TimeSource.Monotonic.markNow(); bell.ask(first.address, about.pushKey, was != null) }
             !was.told -> tell(was)
-            about.device > 0 -> if (was.again) files.save(RINGS) { was.copy(again = false) }
-            !was.again -> tell(was.copy(again = true))
-            // Told twice and lost twice: that address is dead.
-            else -> { files.drop(RINGS); bell.ask(first.address, about.pushKey, true) }
+            // Told a moment ago, the CRM's answer may be older than that.
+            about.device > 0 || waits -> {}
+            // The CRM has it no more: mostly it is dead, and told again it would be lost again.
+            else -> { files.drop(RINGS); lately = TimeSource.Monotonic.markNow(); bell.ask(first.address, about.pushKey, true) }
         }
     }
 
@@ -135,7 +139,7 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     private suspend fun tell(now: Rings) {
         val answer = site.post("phone/devices", buildJsonObject { put("endpoint", now.address.endpoint); put("p256dh", now.address.p256dh); put("auth", now.address.auth); put("name", phone.name); if (now.before.isNotEmpty()) put("before", now.before) })
         val id = (answer.data as? JsonObject)?.get("id")?.jsonPrimitive?.intOrNull ?: return
-        if (answer.ok) { files.save(RINGS) { now.copy(told = true, before = "") }; device(id) }
+        if (answer.ok) { lately = TimeSource.Monotonic.markNow(); files.save(RINGS) { now.copy(told = true, before = "") }; device(id) }
     }
 
     private fun device(id: Int) = company.update { it.copy(about = it.about.copy(device = id)) }
