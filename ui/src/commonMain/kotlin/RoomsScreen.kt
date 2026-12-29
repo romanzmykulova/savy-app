@@ -122,7 +122,7 @@ fun SignedOut(savy: Savy, space: Space, company: Company) {
     val words = LocalWords.current; val scope = rememberCoroutineScope(); var wrong by remember { mutableStateOf("") }
     LaunchedEffect(signing) { if (signing !is im.savy.app.Signing.None) wrong = "" }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(16.dp)) {
-        Text(wrong.ifEmpty { said(signing, words) }.ifEmpty { words.signedOut(company.name) }, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyLarge)
+        Text(wrong.ifEmpty { if (signing is im.savy.app.Signing.Away) "" else said(signing, words) }.ifEmpty { words.signedOut(company.name) }, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyLarge)
         Button({ scope.launch { wrong = when (val found = savy.look(company.address)) { is Found.Crm -> if (found.hello.connect.isEmpty()) words.switchedOff(company.name) else if (savy.signIn(found.hello)) "" else words.noBrowser; else -> words.noAnswer(company.host) } } }, Modifier.padding(top = 10.dp).testTag("again")) { Text(words.signInAgain) }
     }
 }

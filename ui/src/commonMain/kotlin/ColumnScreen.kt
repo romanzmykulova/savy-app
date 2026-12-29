@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -43,12 +44,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -86,7 +92,8 @@ private sealed interface Shown {
 
 private fun shown(messages: List<Message>, unsent: List<Unsent>, freshAfter: Int, me: Int): List<Shown> {
     val out = ArrayList<Shown>(); var day: LocalDate? = null; var before: Message? = null; var said = freshAfter <= 0
-    for (m in messages) {
+    // A deleted one is told of only while something stands under it, as on the web.
+    for (m in messages.filter { !it.deleted || (it.replies?.count ?: 0) > 0 }) {
         val at = local(m.at); val today = at?.date
         val newDay = today != null && today != day
         if (newDay) { out += Shown.Day(today); day = today }
@@ -117,23 +124,38 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     val lastId = column.messages.lastOrNull { it.seq <= column.seq }?.id ?: 0; val stuck by chat.queue.stuck.collectAsState()
     var placed by rememberSaveable { mutableStateOf(false) }
 
+    // Does the person read the end? Only their own scrolling says so, never the messages that came meanwhile, however many.
+    var follows by rememberSaveable { mutableStateOf(true) }
+    val shownNow by rememberUpdatedState(shown)
+    LaunchedEffect(at) { snapshotFlow { at.isScrollInProgress to at.firstVisibleItemIndex }.collect { (moves, first) -> if (moves && placed) follows = first <= 1 } }
     LaunchedEffect(column.fresh, freshAfter) {
         if (placed || !column.fresh) return@LaunchedEffect
-        val line = shown.indexOf(Shown.Fresh)
+        // The first new one may stand before what is loaded.
+        for (page in 1..6) {
+            val had = chat.columns.value[room to root] ?: break
+            if (freshAfter <= 0 || !had.moreBefore || (had.messages.firstOrNull { it.id != root }?.id ?: 0) <= freshAfter) break
+            chat.older(room, root)
+        }
+        withFrameNanos {}; withFrameNanos {}
+        val line = shownNow.indexOf(Shown.Fresh)
         // Many new ones: begin where they begin, in the upper part of the screen.
-        if (line > 6) at.scrollToItem(line, -at.layoutInfo.viewportSize.height * 2 / 3)
+        if (line > 6) { follows = false; at.scrollToItem(line, -at.layoutInfo.viewportSize.height * 2 / 3) }
         placed = true
     }
     // A new one comes into sight for whoever reads the end; whoever reads further up is left alone.
-    LaunchedEffect(newest) { if (placed && (at.firstVisibleItemIndex <= 2 || shown.firstOrNull() is Shown.Waits)) at.scrollToItem(0) }
+    LaunchedEffect(newest) { if (placed && (follows || shown.firstOrNull() is Shown.Waits)) { follows = true; at.scrollToItem(0) } }
     LaunchedEffect(lastId, below, seen, column.fresh, offline, placed) { if (placed && seen && column.fresh && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
     val top by remember { derivedStateOf { (at.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= at.layoutInfo.totalItemsCount - 8 } }
     LaunchedEffect(top, column.moreBefore, column.messages.firstOrNull()?.id, column.fresh, offline) { if (top && column.moreBefore && column.fresh) chat.older(room, root) }
 
+    // Held sideways with the keyboard up there is room for the talk and the box alone.
+    val density = LocalDensity.current; val room4all = with(density) { (LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density)).toDp() }
+    val tight = room4all < 320.dp && WindowInsets.ime.getBottom(density) > 0
     Column(Modifier.fillMaxSize()) {
-        Bar(if (root > 0) words.thread else about?.title.orEmpty(), if (root > 0) about?.title.orEmpty() else about?.let { if (it.direct && it.people <= 2) "" else words.people(it.people) }.orEmpty(), back)
+        if (tight) Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)))
+        else Bar(if (root > 0) words.thread else about?.title.orEmpty(), if (root > 0) about?.title.orEmpty() else about?.let { if (it.direct && it.people <= 2) "" else words.people(it.people) }.orEmpty(), back)
         SignedOut(savy, space, company)
-        if (offline) Line(words.offline)
+        if (offline && !tight) Line(words.offline)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (shown.isEmpty()) Middle(if (column.fresh) words.noMessages else if (about == null && !offline && list.rooms.isNotEmpty()) words.closed else if (offline) "" else words.loading)
             else LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("messages"), at, PaddingValues(horizontal = 12.dp, vertical = 10.dp), reverseLayout = true) {
@@ -150,10 +172,10 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
                     }
                 }
             }
-            if (below) SmallFloatingActionButton({ scope.launch { at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Text("↓", Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
+            if (below) SmallFloatingActionButton({ follows = true; scope.launch { at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Text("↓", Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
         }
         if (about?.can?.write == false) Text(words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Composer(space, "$room/$root") { chat.send(room, root, it) }
+        else Composer(space, "$room/$root", tight) { chat.send(room, root, it) }
     }
 }
 
@@ -179,7 +201,7 @@ private fun Said(m: Message, headed: Boolean, mine: Boolean, people: Map<Int, Pe
             if (m.deleted) Text(words.deleted, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = colours.onSurfaceVariant)
             else {
                 val arrow: @Composable () -> Unit = {
-                    if (thread != null && (m.replies?.count ?: 0) == 0 && m.root == 0) Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = thread).semantics { contentDescription = words.reply }.testTag("reply"), Alignment.Center) { Text("↩", Modifier.clearAndSetSemantics {}, fontSize = 18.sp, color = colours.onSurfaceVariant) }
+                    if (thread != null && (m.replies?.count ?: 0) == 0 && m.root == 0) Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = thread).semantics { contentDescription = words.reply }.testTag("reply"), Alignment.Center) { Text("↩", Modifier.clearAndSetSemantics {}, fontSize = 18.sp, color = colours.onSurfaceVariant) }
                 }
                 if (m.md.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                     if (mine) arrow()
@@ -215,12 +237,12 @@ private fun Waits(m: Unsent, stuck: Boolean, again: () -> Unit, drop: () -> Unit
 
 /** The box to write in, docked above the keyboard. What was begun stays with its room. */
 @Composable
-private fun Composer(space: Space, place: String, send: (String) -> Unit) {
+private fun Composer(space: Space, place: String, tight: Boolean, send: (String) -> Unit) {
     val words = LocalWords.current
     var text by rememberSaveable(place) { mutableStateOf(space.drafts[place].orEmpty()) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
-            OutlinedTextField(text, { text = it; space.drafts[place] = it }, Modifier.weight(1f).testTag("write"), placeholder = { Text(words.write) }, maxLines = 6, shape = RoundedCornerShape(22.dp), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences))
+        Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).fillMaxWidth().padding(horizontal = 8.dp, vertical = if (tight) 2.dp else 8.dp), verticalAlignment = Alignment.Bottom) {
+            OutlinedTextField(text, { text = it; space.drafts[place] = it }, Modifier.weight(1f).testTag("write"), placeholder = { Text(words.write) }, maxLines = if (tight) 1 else 6, shape = RoundedCornerShape(22.dp), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences))
             Button({ send(text); text = ""; space.drafts.remove(place) }, Modifier.padding(start = 8.dp).size(56.dp).semantics { contentDescription = words.send }.testTag("send"), enabled = text.isNotBlank(), shape = CircleShape, contentPadding = PaddingValues(0.dp)) { Text("➤", Modifier.clearAndSetSemantics {}, fontSize = 20.sp) }
         }
     }

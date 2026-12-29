@@ -49,10 +49,11 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
                     space == null || company == null || place[0] == "add" -> AddCompanyScreen(savy, offered, back = if (space == null) null else ::back)
                     place[0] == "companies" -> CompaniesScreen(savy, spaces, open, ::back, chosen = { savy.open(it); path = "" }, add = { go("add") })
                     // The key is the company's: nothing of one is ever drawn in the place of another.
-                    place[0] == "room" || place[0] == "thread" -> key(space, path) {
+                    place[0] == "room" || place[0] == "thread" -> // Names, not the objects: what is remembered under them outlives the process.
+                    key("$open $path") {
                         places.SaveableStateProvider("$open $path") { ColumnScreen(savy, space, company, place[1].toInt(), place.getOrNull(2)?.toInt() ?: 0, ::back) { root -> go("thread/${place[1]}/$root") } }
                     }
-                    else -> key(space) { RoomsScreen(savy, space, company, companies = { go("companies") }, room = { go("room/$it") }) }
+                    else -> key(open) { RoomsScreen(savy, space, company, companies = { go("companies") }, room = { go("room/$it") }) }
                 }
             }
         }

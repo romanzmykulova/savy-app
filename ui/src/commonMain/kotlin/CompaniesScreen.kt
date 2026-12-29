@@ -71,6 +71,6 @@ fun CompaniesScreen(savy: Savy, spaces: List<Space>, open: String, back: () -> U
     if (gone != null) AlertDialog(
         { leaving = "" }, text = { Text(words.signOutSure(gone.now.value.name), style = MaterialTheme.typography.bodyLarge) },
         confirmButton = { TextButton({ savy.signOut(leaving); leaving = "" }, Modifier.testTag("sign-out")) { Text(words.signOut, color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton({ leaving = "" }) { Text(words.cancel) } },
+        dismissButton = { TextButton({ leaving = "" }) { Text(words.cancel, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
     )
 }

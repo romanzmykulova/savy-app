@@ -53,6 +53,6 @@ fun SavyTheme(colours: Colours = Colours(), asPhone: Boolean = false, isDark: Bo
     val dark = if (asPhone || colours.mode.isEmpty()) isDark else colours.mode == "dark"
     val page = remember(colours, dark) { Look(if (dark) colours.dark else colours.light, dark) }
     val bar = remember(colours, page) { if (!asPhone && colours.mode == "mixed") Look(colours.dark, true) else page }
-    PhoneBar(bar.dark)
+    PhoneBar(bar.dark, page.dark)
     CompositionLocalProvider(LocalBar provides bar.scheme) { MaterialTheme(page.scheme, content = content) }
 }
