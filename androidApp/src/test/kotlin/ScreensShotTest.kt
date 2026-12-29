@@ -75,6 +75,7 @@ class ScreensShotTest {
 
     @Test fun mixed() = walk("mixed", "mixed")
     @Test fun light() = walk("light", "light")
+    @Test fun dark() = walk("dark", "dark")
     @Test fun darkLarge() = walk("dark-large", "dark", 1.5f)
     @Test fun companies() {
         val savy = savy("light"); rule.setContent { SavyApp(savy) }; rule.onNodeWithTag("companies").performClick(); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/companies.png"); rule.onAllNodesWithTag("bell")[0].performClick(); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/notices.png")
