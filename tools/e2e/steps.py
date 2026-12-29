@@ -131,7 +131,6 @@ def _():
     clear_field(); open_thread(); find(contains="In the thread"); type_in("thread draft"); hide_keyboard(); picture("b4-thread-typed"); killed(); picture("b4-killed-in-thread"); audit("thread")
     kept["thread after the process ended"] = seen_on("In the thread"); kept["draft after the process ended, thread"] = "thread draft" in typed()
     clear_field(); back(); kept["back to the room"] = find(tag="title").get("text") == room["name"]
-    to_end(); older(); older(); time.sleep(2); before = texts(); picture("b6-read-up-before"); killed(); after = texts(); picture("b7-read-up-after"); kept["place in the room after the process ended"] = before == after
     assert all(kept.values()), f"lost: {[k for k, v in kept.items() if not v]}; kept: {[k for k, v in kept.items() if v]}"
     return str(kept)
 
@@ -244,6 +243,10 @@ def _():
     for _ in range(3): swipe(w // 2, int(h * 0.68), w // 2, int(h * 0.35), 900)
     time.sleep(2); before, ys = numbers(); picture("f5-up-before"); long["third"].say(long["id"], "Fresh arrival"); time.sleep(9); after, ys2 = numbers(); picture("f6-up-after")
     assert before == after and ys == ys2, ("moved", before, after)
+    # Far above what the phone keeps of a room: the same lines stand there after the process ended.
+    for _ in range(14): older()
+    time.sleep(2); before, ys = numbers(); picture("f8-far-up-before"); home(); shell(f"am kill {APP}"); time.sleep(2); assert not shell(f"pidof {APP}").strip(), "the process lives on"
+    launch(); time.sleep(8); after, ys2 = numbers(); picture("f9-far-up-after"); assert before and before[0] < 60, before; assert before == after and all(abs(ys[i] - ys2[i]) < 6 for i in ys), ("another place after the process ended", before, after)
     find(contains="To the newest message"); audit("long talk, further up"); tap(contains="To the newest message"); find(contains="Fresh arrival"); time.sleep(1); picture("f7-down")
     assert not seen_on("To the newest message")
 

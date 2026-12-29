@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -79,18 +81,23 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
             known && !company.about.features.teamChat && company.about.person.id > 0 && rooms.isEmpty() -> Middle(words.noTeamChat(company.name))
             !known -> Middle(if (offline) "" else words.loading)
             rooms.isEmpty() -> Middle(words.noRooms)
-            else -> LazyColumn(Modifier.fillMaxSize().testTag("rooms"), contentPadding = PaddingValues(bottom = foot)) {
-                items(rooms, { it.id }) { r ->
-                    Row(Modifier.fillMaxWidth().clickable { room(r.id) }.heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (r.direct) Face(r.title, r.faces.firstOrNull() ?: r.id, 44.dp) else Face(r.title.dropWhile { !it.isLetterOrDigit() }.ifEmpty { r.title }, r.id, 44.dp, colour(r.project?.color) ?: MaterialTheme.colorScheme.outline)
-                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                            Text(r.title, style = MaterialTheme.typography.titleMedium, fontWeight = if (r.unread) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val below = if (r.direct && r.people <= 2) "" else listOf(r.project?.name.orEmpty().takeIf { it != r.title }.orEmpty().ifEmpty { r.topic }, words.people(r.people)).filter { it.isNotEmpty() }.joinToString(" · ")
-                            if (below.isNotEmpty()) Text(below, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            r.lastAt?.let { Text(short(it, words), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            Mark(r.unread && !r.muted, r.calls)
+            else -> {
+                val at = rememberLazyListState(); val first = rooms.first().id; val led = remember { intArrayOf(first) }
+                // The list holds on to the row it showed first: a room that moves to the top would stand above the screen, unseen.
+                SideEffect { if (led[0] != first) { led[0] = first; if (at.firstVisibleItemIndex == 0 && at.firstVisibleItemScrollOffset == 0) at.requestScrollToItem(0) } }
+                LazyColumn(Modifier.fillMaxSize().testTag("rooms"), at, PaddingValues(bottom = foot)) {
+                    items(rooms, { it.id }) { r ->
+                        Row(Modifier.fillMaxWidth().clickable { room(r.id) }.heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (r.direct) Face(r.title, r.faces.firstOrNull() ?: r.id, 44.dp) else Face(r.title.dropWhile { !it.isLetterOrDigit() }.ifEmpty { r.title }, r.id, 44.dp, colour(r.project?.color) ?: MaterialTheme.colorScheme.outline)
+                            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                                Text(r.title, style = MaterialTheme.typography.titleMedium, fontWeight = if (r.unread) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val below = if (r.direct && r.people <= 2) "" else listOf(r.project?.name.orEmpty().takeIf { it != r.title }.orEmpty().ifEmpty { r.topic }, words.people(r.people)).filter { it.isNotEmpty() }.joinToString(" · ")
+                                if (below.isNotEmpty()) Text(below, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                r.lastAt?.let { Text(short(it, words), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                Mark(r.unread && !r.muted, r.calls)
+                            }
                         }
                     }
                 }

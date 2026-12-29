@@ -87,8 +87,10 @@ fun Bar(title: String, below: String = "", back: (() -> Unit)? = null, titleTag:
 fun Face(name: String, id: Int, size: Dp = 40.dp, tint: Color? = null) {
     val letters = remember(name) { name.split(' ', ',').mapNotNull { it.firstOrNull(Char::isLetterOrDigit) }.take(2).joinToString("") { it.uppercase() }.ifEmpty { "?" } }
     Box(Modifier.size(size).clip(CircleShape).background(tint ?: Color(im.savy.app.faceColour(id))).clearAndSetSemantics {}, Alignment.Center) {
+        // The circle does not grow with the phone's letters, so its own do not either.
+        val density = androidx.compose.ui.platform.LocalDensity.current
         // A light colour of a skin or a project carries dark letters.
-        Text(letters, color = if ((tint?.luminance() ?: 0f) > 0.3f) Color(0xFF0F172A) else Color.White, fontSize = (size.value * 0.36f).sp, lineHeight = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(letters, color = if ((tint?.luminance() ?: 0f) > 0.3f) Color(0xFF0F172A) else Color.White, fontSize = with(density) { (size * 0.36f).toSp() }, lineHeight = with(density) { (size * 0.4f).toSp() }, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

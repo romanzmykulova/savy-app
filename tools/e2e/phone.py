@@ -101,6 +101,8 @@ def audit(screen):
         if n.get("clickable") != "true" and n.get("checkable") != "true": continue
         said = [t for m in n.iter("node") for t in (m.get("text"), m.get("content-desc")) if t]
         a, b, c, d = bounds(n)
+        # A row cut off by the edge shows nothing yet.
+        if not said and d - b <= 24: continue
         if not said: unnamed.setdefault(screen, []).append(n.get("bounds"))
         elif min(c - a, d - b) < 126 and "scroll" not in n.get("class", "").lower(): small[said[0][:30]] = f"{round((c - a) / 2.625)}x{round((d - b) / 2.625)} dp"
 
@@ -168,7 +170,8 @@ def turn(to): shell("settings put system accelerometer_rotation 0"); shell(f"wm 
 def upright():
     """The phone held upright, and seen to be: a picture is taller than wide."""
     turn(0)
-    for _ in range(20):
+    for again in range(40):
+        if again % 10 == 9: turn(0)
         png = adb("exec-out", "screencap", "-p", binary=True); w, h = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
         if h > w: return
         time.sleep(1)

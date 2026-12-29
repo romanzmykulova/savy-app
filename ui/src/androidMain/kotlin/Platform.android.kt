@@ -49,7 +49,11 @@ import kotlinx.io.files.Path
 @Composable actual fun PhoneBar(dark: Boolean, pageDark: Boolean) {
     val activity = LocalActivity.current as? ComponentActivity ?: return
     // Android asks again whenever something of the phone changes (letters, night), and by the phone's own look: so it is told ours.
-    SideEffect { activity.enableEdgeToEdge(SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }, SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { pageDark }) }
+    fun wear() = activity.enableEdgeToEdge(SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }, SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { pageDark })
+    SideEffect { wear() }
+    // A screen made anew (other letters, turned) is dressed before it stands in its window, and the phone forgets it.
+    val front = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    androidx.compose.runtime.LaunchedEffect(front) { if (front) wear() }
 }
 
 @Composable actual fun ringAsk(then: () -> Unit): () -> Unit {
