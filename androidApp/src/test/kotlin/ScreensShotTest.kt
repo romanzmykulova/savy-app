@@ -77,6 +77,47 @@ class ScreensShotTest {
     @Test fun light() = walk("light", "light")
     @Test fun dark() = walk("dark", "dark")
     @Test fun darkLarge() = walk("dark-large", "dark", 1.5f)
+    /** For the page people get the app from: a talk worth reading, and a site that lets one wait, so nothing says "no connection". */
+    @Test fun window() {
+        val mute = java.net.ServerSocket(0); val host = "localhost:${mute.localPort}"; val at = File.createTempFile("savy", "").apply { delete(); mkdirs() }; val own = Folder(Path(at.path)).inside(host).at.toString()
+        fun put(name: String, text: String) = File(own, name).apply { parentFile!!.mkdirs() }.writeText(text)
+        val mark = "https://$host/mark.svg"; val day = java.time.Instant.now().epochSecond / 86_400; val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+        val light = """{"primary":"#0f766e","text-on-primary":"#ffffff","primary-soft":"#d5efeb","primary-text":"#115e59","bg":"#ffffff","bg-alt":"#eef5f4","surface":"#ffffff","surface-2":"#eef4f3","border":"#d9e6e4","text":"#152523","text-secondary":"#48605d"}"""
+        val dark = """{"primary":"#5eead4","text-on-primary":"#06302b","primary-soft":"#134e4a","primary-text":"#99f6e4","bg":"#0c1a19","bg-alt":"#0b2522","surface":"#0c1a19","surface-2":"#17302d","border":"#24443f","text":"#eefaf8","text-secondary":"#b5cfcb"}"""
+        File(at, "companies.json").writeText("""{"companies":[{"address":"https://$host","name":"Orchard & Sons","logo":"$mark","about":{"person":{"id":1,"name":"Marta Hill"},"features":{"team_chat":true,"push":true},"push_key":"x","colours":{"mode":"mixed","light":$light,"dark":$dark}}}],"open":"https://$host","notNow":$day}""")
+        put("owner.json", "1")
+        put("faces/" + java.security.MessageDigest.getInstance("SHA-256").digest(mark.encodeToByteArray()).take(16).joinToString("") { "%02x".format(it) }, """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="24" r="14" fill="#0f766e"/><path d="M20 11C20 6 24 3 28 3C28 8 24 11 20 11Z" fill="#65a30d"/></svg>""")
+        fun room(id: Int, title: String, time: String, by: String, text: String, more: String) = """{"id":$id,"title":"$title","last_message_at":"${today}T$time:00Z","can":{"write":true},"last":{"id":$id,"author":${if (by == "Marta") 1 else 2},"by":"$by","text":"$text"},$more}"""
+        put("rooms.json", """{"rooms":[${listOf(
+            room(1, "Harvest", "08:12", "Ada", "The van is booked for seven", """"people_count":6,"unread":true,"calls":1,"project":{"id":4,"name":"Harvest","color":"#b45309"}"""),
+            room(2, "Tomas Reed", "08:05", "Tomas", "See you at the gate at eight", """"direct":true,"faces":[2],"people_count":2,"unread":true"""),
+            room(3, "Everybody", "07:40", "Marta", "Thank you all for yesterday", """"people_count":41"""),
+            room(4, "Farm shop", "07:31", "Lena", "New labels are here", """"people_count":5,"project":{"id":5,"name":"Farm shop","color":"#be185d"}"""),
+            room(5, "Lena Novak", "07:02", "Lena", "Yes, that works for me", """"direct":true,"faces":[4],"people_count":2"""),
+            room(6, "Machines", "06:48", "Tomas", "The small tractor is back", """"people_count":4,"muted":true"""),
+            room(7, "Offers", "06:20", "Marta", "I sent the third one today", """"people_count":3,"project":{"id":6,"name":"Offers","color":"#4d7c0f"}""")).joinToString(",")}],
+            "people":{"1":{"id":1,"name":"Marta Hill"},"2":{"id":2,"name":"Tomas Reed"},"3":{"id":3,"name":"Ada","ai":true},"4":{"id":4,"name":"Lena Novak"}},"me":{"id":1}}""")
+        put("room-1.json", """{"seq":9,"readTo":9,"messages":[
+            {"id":1,"room":1,"author":2,"md":"Morning! The north field is ready.","at":"${today}T07:50:00Z","seq":1},
+            {"id":2,"room":1,"author":2,"md":"We need:\n- 40 crates\n- the long ladders\n- a second van","at":"${today}T07:51:00Z","seq":2,"replies":{"count":3,"faces":[4,1],"last_at":"${today}T07:58:00Z"}},
+            {"id":3,"room":1,"author":1,"md":"Crates are in the barn.","at":"${today}T08:03:00Z","seq":3},
+            {"id":4,"room":1,"author":1,"md":"@[Ada](user:3) can you book the van for **seven**?","at":"${today}T08:04:00Z","seq":4},
+            {"id":5,"room":1,"author":3,"ai":true,"md":"@[Marta Hill](user:1) the van is booked for seven. It holds 60 crates.","at":"${today}T08:12:00Z","seq":5,"files":[{"id":1,"name":"booking.pdf","size":84000,"url":"https://example.com/f"}]}]}""")
+        put("thread-2.json", """{"seq":9,"readTo":9,"messages":[
+            {"id":2,"room":1,"author":2,"md":"We need:\n- 40 crates\n- the long ladders\n- a second van","at":"${today}T07:51:00Z","seq":2},
+            {"id":11,"room":1,"root":2,"author":4,"md":"The ladders are at my place, I bring them.","at":"${today}T07:54:00Z","seq":6},
+            {"id":12,"room":1,"root":2,"author":1,"md":"Perfect, thank you!","at":"${today}T07:56:00Z","seq":7},
+            {"id":13,"room":1,"root":2,"author":4,"md":"And coffee for everybody ☕","at":"${today}T07:58:00Z","seq":8}]}""")
+        val savy = Savy(object : Phone {
+            override val files = Folder(Path(at.path)); override val name = "Pixel"
+            override val vault = object : Vault { override fun get(name: String): String? = null; override fun put(name: String, value: String?) {} }
+            override fun browse(url: String) = true
+        }, Dispatchers.Default)
+        rule.setContent { SavyApp(savy) }; Thread.sleep(600); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/window-list.png")
+        rule.onNodeWithText("Harvest").performClick(); rule.waitForIdle(); Thread.sleep(300); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/window-room.png")
+        rule.onNodeWithTag("thread").performClick(); rule.waitForIdle(); Thread.sleep(300); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/window-thread.png")
+    }
+
     @Test fun companies() {
         val savy = savy("light"); rule.setContent { SavyApp(savy) }; rule.onNodeWithTag("companies").performClick(); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/companies.png"); rule.onAllNodesWithTag("bell")[0].performClick(); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/notices.png")
     }
