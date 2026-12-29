@@ -64,7 +64,7 @@ def tap(**how):
 
 def write(tag, text):
     """Into an empty or a full field: what stood there goes."""
-    tap(tag=tag); shell("input keyevent KEYCODE_MOVE_END"); shell("input keyevent " + "KEYCODE_DEL " * 60)
+    tap(tag=tag); time.sleep(0.5); shell("input keycombination 113 29"); shell("input keyevent KEYCODE_DEL"); shell("input keyevent KEYCODE_MOVE_END"); shell("input keyevent " + "KEYCODE_DEL " * 60); time.sleep(0.5)
     shell("input text '" + text.replace(" ", "%s") + "'"); time.sleep(0.5)
 
 

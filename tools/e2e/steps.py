@@ -127,7 +127,7 @@ def _():
     w, h = size(); swipe(w // 2, int(h * .75), w // 2, int(h * .35)); time.sleep(1)
     names = lambda: [t for t in texts() if t.startswith("Trial")]
     was = names(); row = [n for n in nodes() if n.get("text", "").startswith("Trial")][3]; shell("input tap %d %d" % middle(row)); time.sleep(1.5); assert has("write"), texts(); back(); assert names()[:4] == was[:4], (was, names())
-    x, y = middle(row); shell(f"input tap {x} {y}; sleep 0.12; input tap {x} {y}"); time.sleep(2); assert has("write") and not seen_on("Thread"), texts(); to_list(); return "all three"
+    x, y = middle(row); shell(f"input tap {x} {y}; sleep 0.12; input tap {x} {y}"); time.sleep(2); assert has("write") and not seen_on("Thread"), texts(); open_room(room["name"]); return "all three"
 
 
 @step("flight mode and back loses and doubles nothing")

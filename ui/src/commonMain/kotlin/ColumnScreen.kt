@@ -210,7 +210,11 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         withFrameNanos {}; withFrameNanos {}
         val line = shownNow.indexOf(Shown.Fresh)
         // Many new ones: begin where they begin, in the upper part of the screen.
-        if (line > 6) { follows = false; at.scrollToItem(line, -at.layoutInfo.viewportSize.height * 2 / 3) }
+        if (line > 6) {
+            follows = false; val up = -at.layoutInfo.viewportSize.height * 2 / 3; at.scrollToItem(line, up)
+            // Nearly the end already: then the end, as long as the first new one stays in sight there.
+            if (at.firstVisibleItemIndex <= 1) { at.scrollToItem(0); withFrameNanos {}; if (at.layoutInfo.visibleItemsInfo.any { it.index == line }) follows = true else at.scrollToItem(line, up) }
+        }
         // What came since the phone last knew stands under what it had: the newest one into sight.
         else if (!touched) at.scrollToItem(0)
         placed = true
