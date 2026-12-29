@@ -44,7 +44,7 @@ def in_room(name): return has("write") and seen_on(name)
 @step("installs, signs in, is asked and lets it ring")
 def _():
     install(sys.argv[1]); let_in(); launch(); find(tag="address"); signs_in(); find(tag="asks"); picture("01-asked"); audit("list with the question")
-    tap(tag="yes"); time.sleep(2); picture("02-android-asks"); tap(contains="Allow"); time.sleep(2); gone(tag="asks"); picture("03-list")
+    tap(tag="yes"); time.sleep(2); picture("02-android-asks"); tap(tag="com.android.permissioncontroller:id/permission_allow_button"); time.sleep(2); gone(tag="asks"); picture("03-list")
     tap(tag="companies"); tap(tag="bell"); find(tag="try", seconds=40); time.sleep(2); picture("04-table"); audit("the table")
 
 
