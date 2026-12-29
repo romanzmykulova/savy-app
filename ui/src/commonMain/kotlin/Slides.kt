@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.backhandler.PredictiveBackHandler
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -41,7 +42,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where the person is: in which organization, and how deep (one place a line). */
 data class Place(val company: String, val path: String) {
@@ -65,13 +69,19 @@ fun Slides(at: SeekableTransitionState<Place>, now: Place, back: () -> Unit, dra
     val under = now.under; val by = held
     if (by != null && under != null) LaunchedEffect(by) { at.seekTo(by.coerceIn(0f, 1f), under) }
     else LaunchedEffect(now) {
-        if (at.currentState != now) at.animateTo(now)
+        if (at.currentState != now) {
+            // A page that does not arrive is set in its place: nobody stays between two pages.
+            withTimeoutOrNull((LONG * (currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f)).toLong() + 1_200) { at.animateTo(now) }
+            if (at.currentState != now) at.snapTo(now)
+        }
         // Let go before the end: the page comes back.
         else if (at.targetState != now) animate(at.fraction, 0f, animationSpec = tween((at.fraction * LONG).toInt())) { value, _ -> launch { if (value > 0f) at.seekTo(value) else at.snapTo(now) } }
     }
     // While a page moves it takes no press: the second tap of a quick finger was meant for what stood there before.
-    val moving = pages.currentState != pages.targetState
-    val deaf = if (moving) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } } else Modifier
+    // By the clock, not by the movement: whatever becomes of that, the page hears again.
+    val moving = pages.currentState != pages.targetState; var quiet by remember { mutableStateOf(false) }; val first = remember { now }
+    LaunchedEffect(now) { if (now != first || quiet) { quiet = true; delay(LONG.toLong()); quiet = false } }
+    val deaf = if (quiet) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } } else Modifier
     pages.AnimatedContent(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer).then(deaf), transitionSpec = { moves(held != null) }) { place ->
         val under = moving && place.path.length < maxOf(pages.currentState.path.length, pages.targetState.path.length)
         val away by transition.animateFloat({ tween(LONG, easing = if (held != null) LinearEasing else swift) }) { if (it == EnterExitState.Visible) 0f else 1f }

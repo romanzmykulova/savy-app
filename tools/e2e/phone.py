@@ -152,8 +152,12 @@ def older(): w, h = size(); swipe(w // 2, int(h * 0.35), w // 2, int(h * 0.68), 
 
 def open_room(name):
     to_list()
-    w, h = size()
-    for _ in range(3): swipe(w // 2, int(h * 0.35), w // 2, int(h * 0.8), 200)
+    # To the top, however far down the list stands: it keeps its place.
+    w, h = size(); was = None
+    for _ in range(15):
+        now = [n.get("text") for n in nodes() if n.get("text")]
+        if now == was: break
+        was = now; swipe(w // 2, int(h * 0.4), w // 2, int(h * 0.85), 150)
     for _ in range(12):
         # A row half under the bar still tells of its name up there: what is pressed there is the bar.
         found = nodes(); top = next((bounds(n)[1] for n in found if n.get("resource-id") == "rooms"), 0)

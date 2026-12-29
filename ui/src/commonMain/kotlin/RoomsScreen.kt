@@ -88,8 +88,9 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
             }) { Box(Modifier.size(48.dp), Alignment.Center) { Sign(Signs.choose, tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
         }
     }) {
+        SignedOut(savy, space, company)
         if (offline) Line(words.offline, Signs.alone)
-        val asks: @Composable () -> Unit = { Column { SignedOut(savy, space, company); if (!offline) Asks(savy, space, company) } }
+        val asks: @Composable () -> Unit = { Column { if (!offline) Asks(savy, space, company) } }
         val foot = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         when {
             known && !company.about.features.teamChat && company.about.person.id > 0 && rooms.isEmpty() -> { asks(); Middle(words.noTeamChat(company.name)) }

@@ -375,6 +375,21 @@ def _():
     n = sum(t == "Sign out" for t in texts()); assert n == 1, f"{n} companies"; back(); return "one company"
 
 
+@step("forty times to the organizations and back, by tap and key, the list pushed about between: no press is lost, no page stands still")
+def _():
+    upright(); to_list(); w, h = size(); lost, slow = [], []
+    for i in range(40):
+        if i % 4 == 1: swipe(w // 2, int(h * .75), w // 2, int(h * .4), 200)
+        if i % 4 == 3: swipe(w // 2, int(h * .4), w // 2, int(h * .75), 200)
+        if i % 10 == 5: turn(0)
+        shell("input tap %d %d" % middle(find(tag="companies"))); began = time.time()
+        while not has("another"):
+            if time.time() - began > 8: lost.append(i); picture(f"N-lost-{i}"); break
+        slow.append(round(time.time() - began, 1))
+        if i not in lost: shell("input keyevent KEYCODE_BACK"); find(tag="rooms", seconds=10)
+    assert not lost, (lost, slow); return f"seen after {statistics.median(slow)} s, the slowest {max(slow)} s (two looks at the screen take that long)"
+
+
 @step("signed out from the web: what the app says, in again, the message arrives once")
 def _():
     web = Other("worker"); upright(); open_room(room["name"]); time.sleep(2)
