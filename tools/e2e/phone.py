@@ -179,6 +179,9 @@ def to_end():
 
 def reachable(minutes=6):
     """Without the demo nothing here says anything about the app."""
+    if not LINK.startswith(SITE + "/"):
+        with open(f"{OUT}/result.txt", "w") as out: out.write("FAIL the secret CRM_DEMO_LINK is not there or leads elsewhere, nothing was tried\n")
+        raise SystemExit(1)
     end = time.time() + minutes * 60
     while True:
         try: urllib.request.urlopen(f"{SITE}/wp-json/crm/v1/app/hello", timeout=20).read(); return
