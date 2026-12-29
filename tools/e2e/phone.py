@@ -177,6 +177,13 @@ def to_end():
     if seen_on("To the newest message"): tap(contains="To the newest message")
 
 
+def who_asks():
+    """This machine's public address and the time: with them the demo's server can say whether it was turned away. GitHub's, for one round; not a secret."""
+    try: ip = re.search(r"^ip=(\S+)", urllib.request.urlopen("https://www.cloudflare.com/cdn-cgi/trace", timeout=10).read().decode(), re.M).group(1)
+    except Exception as e: ip = f"unknown ({e})"
+    return f"asked from {ip} until {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())} UTC"
+
+
 def reachable(minutes=6):
     """Without the demo nothing here says anything about the app."""
     if not LINK.startswith(SITE + "/"):
@@ -188,7 +195,7 @@ def reachable(minutes=6):
         except Exception as e:
             print("the demo does not answer this machine:", e, flush=True)
             if time.time() > end:
-                with open(f"{OUT}/result.txt", "w") as out: out.write(f"FAIL the demo does not answer this machine, nothing was tried: {e}\n")
+                with open(f"{OUT}/result.txt", "w") as out: out.write(f"FAIL the demo does not answer this machine, nothing was tried: {e}; {who_asks()}\n")
                 raise SystemExit(1)
             time.sleep(15)
 
