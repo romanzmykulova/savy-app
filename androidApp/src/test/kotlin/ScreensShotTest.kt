@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import im.savy.app.store.Folder
 import im.savy.app.store.Vault
 import im.savy.app.ui.SavyApp
@@ -31,6 +32,13 @@ import java.io.File
 class ScreensShotTest {
     @get:Rule val rule = createComposeRule()
 
+    private fun app(at: File) = Savy(object : Phone {
+        override val files = Folder(Path(at.path)); override val name = "Pixel"
+        override val vault = object : Vault { override fun get(name: String): String? = null; override fun put(name: String, value: String?) {} }
+        override fun browse(url: String) = true
+    }, Dispatchers.Default)
+    /** [at] = the organization's folder, written anew since: the app opened again. */
+    private fun savy(mode: String, at: String): Savy = app(File(at).parentFile!!)
     private fun savy(mode: String): Savy {
         val at = File.createTempFile("savy", "").apply { delete(); mkdirs() }
         fun put(name: String, text: String) = File(at, name).apply { parentFile!!.mkdirs() }.writeText(text)
@@ -48,10 +56,10 @@ class ScreensShotTest {
         put("crm.example.com/attached.json", """{"1/0":[{"path":"${apple.path}","name":"apples.png","mime":"image/png","size":240000},{"path":"x","name":"a very long name of a contract.pdf","mime":"application/pdf","size":2400000}]}""")
         put("crm.example.com/unsent.json", """[{"key":"k","room":1,"root":0,"text":"Then I order the crates.","at":"2026-12-28T08:06:00Z"},{"key":"l","room":1,"root":0,"text":"And ladders","at":"2026-12-28T08:06:00Z","refused":"The room is archived."}]""")
         put("crm.example.com/room-1.json", """{"seq":9,"readTo":3,"messages":[
-            {"id":1,"room":1,"author":2,"md":"Morning! The **north field** is ready, see https://example.com/plan","at":"2026-12-27T08:00:00Z","seq":1},
+            {"id":1,"room":1,"author":2,"md":"Morning! The **north field** is ready, see https://example.com/plan","at":"2026-12-27T08:00:00Z","seq":1,"reactions":[{"emoji":"👀","count":1,"names":["Ada"]},{"emoji":"✅","count":1,"names":["Ada"]},{"emoji":"👍","count":12,"me":true,"names":["Marta Example"]}]},
             {"id":2,"room":1,"author":2,"md":"- ladders\n- crates: `40`\n\n> Who brings the van?","at":"2026-12-27T08:01:00Z","seq":2,"replies":{"count":3,"faces":[1,3],"last_at":"2026-12-27T09:12:00Z"}},
             {"id":31,"room":1,"author":1,"md":"I do, see [the plan](https://example.com/plan) and `van 2`.","at":"2026-12-27T08:02:00Z","seq":3},
-            {"id":32,"room":1,"author":1,"md":"At **seven**.","at":"2026-12-27T08:03:00Z","seq":3,"edited":true},
+            {"id":32,"room":1,"author":1,"md":"At **seven**.","at":"2026-12-27T08:03:00Z","seq":3,"edited":true,"reactions":[{"emoji":"👍","count":2,"me":false,"names":["Tomas Example","Ada"]},{"emoji":"🚀","count":1,"me":true,"names":["Marta Example"]}]},
             {"id":4,"room":1,"author":2,"kind":"event","html":"<b>Tomas Example</b> added Ada","at":"2026-12-28T08:00:00Z","seq":4},
             {"id":5,"room":1,"author":3,"ai":true,"md":"@[Marta Example](user:1) the forecast:\n\n| Day | Rain |\n|---|---|\n| Tue | 10 % |\n| Wed | 80 % |","at":"2026-12-28T08:04:00Z","seq":5,"files":[{"id":1,"name":"forecast.pdf","size":240000,"url":"https://example.com/f"}]},{"id":6,"room":1,"author":2,"at":"2026-12-28T08:05:00Z","seq":6,"files":[{"id":2,"name":"apples.png","mime":"image/png","size":240000,"url":"https://crm.example.com/f"}]}]}""")
         return Savy(object : Phone {
@@ -72,6 +80,21 @@ class ScreensShotTest {
         rule.mainClock.autoAdvance = false; rule.onNodeWithTag("thread").performClick(); for (n in 1..16) { rule.mainClock.advanceTimeByFrame(); if (n in listOf(6, 9, 13)) rule.onRoot().captureRoboImage("build/pictures/$name-slides-$n.png") }
         rule.mainClock.autoAdvance = true; Thread.sleep(200); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/$name-thread.png")
     }
+
+    /** Ten short ones in a row by one person, then three of one's own. */
+    private fun run(name: String, mode: String, letters: Float = 1f) {
+        val savy = savy(mode); val at = (savy.spaces.value.first()).outbox.parent!!.toString()
+        fun one(id: Int, by: Int, text: String, more: String = "") = """{"id":$id,"room":3,"author":$by,"md":"$text","at":"2026-12-27T08:${10 + id / 4}:00Z","seq":$id$more}"""
+        File(at, "room-3.json").writeText("""{"seq":99,"readTo":99,"messages":[${(listOf("Good morning", "Is anybody at the barn?", "I need the long ladder", "Never mind", "Found it", "Who has the key of the van?", "It is not on its hook", "Lena?", "Got it", "Thanks").mapIndexed { i, x -> one(i + 1, 2, x, when (i) { 4 -> ""","reactions":[{"emoji":"🎉","count":3,"me":true,"names":["Marta Example"]}]"""; 8 -> ""","replies":{"count":2,"faces":[1,3],"last_at":"2026-12-27T09:12:00Z"}"""; else -> "" }) } + listOf("You are welcome", "It was me", "Sorry").mapIndexed { i, x -> one(40 + i, 1, x) }).joinToString(",")}]}""")
+        val rooms = File(at, "rooms.json"); rooms.writeText(rooms.readText().replace(""""people_count":41,""", """"people_count":41,"can":{"write":true},"""))
+        rule.setContent { val d = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(d.density, letters)) { SavyApp(savy(mode, at)) } }
+        rule.onNodeWithTag("rooms").performScrollToNode(androidx.compose.ui.test.hasText("Everybody, with", substring = true)); rule.onNodeWithText("Everybody, with", substring = true).performClick(); rule.waitForIdle(); Thread.sleep(400); rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/pictures/run-$name.png")
+        rule.onAllNodesWithTag("react")[1].performClick(); rule.waitForIdle(); captureScreenRoboImage("build/pictures/run-$name-picks.png")
+    }
+    @Test fun runLight() = run("light", "light")
+    @Test fun runDark() = run("dark", "dark")
+    @Test fun runLarge() = run("large", "light", 2f)
 
     @Test fun mixed() = walk("mixed", "mixed")
     @Test fun light() = walk("light", "light")

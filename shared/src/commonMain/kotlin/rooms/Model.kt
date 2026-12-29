@@ -20,12 +20,17 @@ internal object PeopleAsSaid : JsonTransformingSerializer<Map<Int, Person>>(MapS
 @Serializable data class RoomProject(val id: Int = 0, val name: String = "", val color: String = "", val hidden: Boolean = false)
 /** The beginning of what was written last. */
 @Serializable data class Last(val id: Int = 0, val author: Int = 0, val by: String = "", @SerialName("ai") val byAi: Boolean = false, val text: String = "")
-@Serializable data class RoomCan(val write: Boolean = false)
+@Serializable data class RoomCan(val write: Boolean = false, val change: Boolean = false, val add: Boolean = false, val pin: Boolean = false, val leave: Boolean = false)
+/** The AI colleagues of a room. [listens] null = the list does not say. */
+@Serializable data class RoomAi(val ids: List<Int> = emptyList(), val listens: Boolean? = null, val silent: Silent? = null)
+@Serializable data class Silent(val code: String = "", val text: String = "")
 
 @Serializable
 data class Room(
     val id: Int = 0,
     val title: String = "",
+    /** '' = a direct message has none. */
+    val name: String = "",
     val topic: String = "",
     val direct: Boolean = false,
     val open: Boolean = false,
@@ -40,13 +45,33 @@ data class Room(
     @SerialName("last_message_at") val lastAt: String? = null,
     val seq: Long = 0,
     val can: RoomCan = RoomCan(),
+    val ai: RoomAi? = null,
+    /** How many messages are pinned. */
+    val pins: Int = 0,
+    /** false = an open room one only reads. */
+    val inside: Boolean = true,
     /** null = nothing was written yet, or an older CRM does not say. */
     val last: Last? = null,
 )
 
 @Serializable data class FileOf(val id: Int = 0, val name: String = "", val mime: String = "", val size: Long = 0, val url: String = "")
 @Serializable data class Replies(val count: Int = 0, @SerialName("last_at") val lastAt: String? = null, val faces: List<Int> = emptyList())
-@Serializable data class Job(val id: Int = 0, val agent: Int = 0, val state: String = "", val title: String = "")
+@Serializable data class Step(val title: String = "", val state: String = "", val notes: List<String> = emptyList())
+@Serializable data class JobCan(val stop: Boolean = false, val retry: Boolean = false)
+@Serializable
+data class Job(
+    val id: Int = 0, val agent: Int = 0, val state: String = "", val title: String = "", @SerialName("for") val whose: Int = 0,
+    val steps: List<Step> = emptyList(), val done: Int = 0, val all: Int = 0, val note: String = "", val url: String? = null, val can: JobCan = JobCan(),
+    @SerialName("started_at") val from: String? = null, @SerialName("ended_at") val to: String? = null,
+)
+/** One sign on a message and who put it there: [names] the first of them, [more] = how many are not named. */
+@Serializable data class Reaction(val emoji: String = "", val count: Int = 0, val me: Boolean = false, val names: List<String> = emptyList(), val more: Int = 0)
+@Serializable data class About(val job: Int = 0, val title: String = "", val message: Int = 0)
+@Serializable data class Pinned(val by: Int = 0, val at: String = "")
+@Serializable data class Saved(val id: Int = 0, val until: String? = null)
+@Serializable data class TaskOf(val id: Int = 0, val title: String = "", @SerialName("status_label") val status: String = "", val done: Boolean = false, val url: String = "")
+@Serializable data class Rhythm(val id: Int = 0, val weekdays: List<Int> = emptyList(), val at: String = "")
+@Serializable data class MessageCan(val edit: Boolean = false, val delete: Boolean = false)
 
 @Serializable
 data class Message(
@@ -69,6 +94,18 @@ data class Message(
     @SerialName("ai") val byAi: Boolean = false,
     val jobs: List<Job> = emptyList(),
     @SerialName("client_key") val key: String = "",
+    val reactions: List<Reaction> = emptyList(),
+    /** Whose access an AI colleague had; 0 = nobody's. */
+    @SerialName("for") val whose: Int = 0,
+    val unasked: Boolean = false,
+    /** The job this is a question or the result of. */
+    val about: About? = null,
+    /** An AI colleague says it at a set time. */
+    val routine: Rhythm? = null,
+    val pinned: Pinned? = null,
+    val saved: Saved? = null,
+    val tasks: List<TaskOf> = emptyList(),
+    val can: MessageCan = MessageCan(),
 ) {
     /** Does it stand in the room's own column, not only in its thread? */
     val inColumn get() = root == 0 || inRoom

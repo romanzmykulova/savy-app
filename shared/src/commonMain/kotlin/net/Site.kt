@@ -67,7 +67,8 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
     val signedOut: StateFlow<Boolean> = out
 
     suspend fun get(path: String): Answer = asked(HttpMethod.Get, path, null)
-    suspend fun delete(path: String): Answer = asked(HttpMethod.Delete, path, null)
+    suspend fun delete(path: String, body: JsonElement? = null): Answer = asked(HttpMethod.Delete, path, body?.let(::json))
+    suspend fun patch(path: String, body: JsonElement): Answer = asked(HttpMethod.Patch, path, json(body))
     suspend fun post(path: String, body: JsonElement = JsonObject(emptyMap())): Answer = asked(HttpMethod.Post, path, json(body))
     suspend fun put(path: String, body: JsonElement): Answer = asked(HttpMethod.Put, path, json(body))
 

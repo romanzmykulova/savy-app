@@ -41,6 +41,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     val columns: StateFlow<Map<Pair<Int, Int>, Column>> = shown
 
     val queue = Queue(site, folder)
+    val acts = Acts(site, scope, this)
     private val busy = Mutex()
     private var live: Work? = null
     private var bell = false
@@ -205,6 +206,11 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
                 !it.moreBefore || m.id == at.second || it.messages.any { known -> known.id == m.id } || m.id > (it.messages.firstOrNull { first -> first.id != at.second }?.id ?: 0)
             }), seq = maxOf(it.seq, seq), fresh = it.fresh || seq > 0) }
         }
+    }
+
+    /** What is known of a message before the CRM says it anew, wherever it stands. */
+    internal fun change(room: Int, message: Int, by: (Message) -> Message) {
+        for ((at, column) in shown.value) if (at.first == room && column.messages.any { it.id == message }) put(at) { it.copy(messages = it.messages.map { m -> if (m.id == message) by(m) else m }) }
     }
 
     private fun put(at: Pair<Int, Int>, by: (Column) -> Column) {
