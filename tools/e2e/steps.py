@@ -302,6 +302,7 @@ def _():
 def _():
     filler.join(400); assert "third" in long, long.get("error", "still filling")
     open_room(long["name"]); time.sleep(8); picture("f1-opens-at"); seen, _ = numbers(); line = seen_on("New")
+    assert line, f'the new ones begin out of sight: {seen}'
     return f"read up to Line 010 of 120; the room opened showing {seen[:1]}..{seen[-1:]}, 'New' line in sight: {line}"
 
 
