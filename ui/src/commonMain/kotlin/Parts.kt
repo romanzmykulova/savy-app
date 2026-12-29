@@ -1,16 +1,20 @@
 package im.savy.app.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,19 +28,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -57,42 +69,104 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import im.savy.app.Space
+import im.savy.app.account.Company
 import im.savy.app.words.Block
 import im.savy.app.words.Span
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.io.files.Path
 
-/** The bar on top, in the colours the company's own page has there. */
+/** The organization whose page this is: faces and marks come from there. */
+val LocalSpace = staticCompositionLocalOf<Space?> { null }
+
+/** A page: the bar in the organization's colours, and the sheet that lies over it. */
 @Composable
-fun Bar(title: String, below: String = "", back: (() -> Unit)? = null, titleTag: String = "title", start: @Composable () -> Unit = {}, end: @Composable RowScope.() -> Unit = {}) {
+fun Page(bar: @Composable () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val top = LocalBar.current ?: MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().background(top.surfaceContainer)) {
+        bar()
+        Surface(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), color = MaterialTheme.colorScheme.background) { Column(Modifier.fillMaxSize(), content = content) }
+    }
+}
+
+/** The bar on top, in the colours the organization's own page has there. [large] = the first page: its name stands as a headline. */
+@Composable
+fun Bar(title: String, below: String = "", back: (() -> Unit)? = null, titleTag: String = "title", large: Boolean = false, start: @Composable () -> Unit = {}, end: @Composable RowScope.() -> Unit = {}) {
     val words = LocalWords.current
-    MaterialTheme(LocalBar.current ?: MaterialTheme.colorScheme) {
+    MaterialTheme(LocalBar.current ?: MaterialTheme.colorScheme, typography = MaterialTheme.typography) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
-            Column {
-                Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).fillMaxWidth().heightIn(min = 56.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (back != null) TextButton(back, Modifier.size(56.dp).semantics { contentDescription = words.back }) { Text("←", Modifier.clearAndSetSemantics {}, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface) } else Box(Modifier.width(16.dp))
-                    start()
-                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                        Text(title, Modifier.semantics { heading() }.testTag(titleTag), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (below.isNotEmpty()) Text(below, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    end()
+            Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).fillMaxWidth().heightIn(min = if (large) 72.dp else 60.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (back != null) Tap(Signs.back, words.back, onClick = back, modifier = Modifier.padding(horizontal = 4.dp)) else Box(Modifier.width(16.dp))
+                start()
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text(title, Modifier.semantics { heading() }.testTag(titleTag), style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (below.isNotEmpty()) Text(below, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                end()
             }
         }
     }
 }
 
-/** A face of letters: no picture waits for the network. */
+/** A sign to press, with room for a finger; [said] = what it does. */
 @Composable
-fun Face(name: String, id: Int, size: Dp = 40.dp, tint: Color? = null) {
-    val letters = remember(name) { name.split(' ', ',').mapNotNull { it.firstOrNull(Char::isLetterOrDigit) }.take(2).joinToString("") { it.uppercase() }.ifEmpty { "?" } }
-    Box(Modifier.size(size).clip(CircleShape).background(tint ?: Color(im.savy.app.faceColour(id))).clearAndSetSemantics {}, Alignment.Center) {
-        // The circle does not grow with the phone's letters, so its own do not either.
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        // A light colour of a skin or a project carries dark letters.
-        Text(letters, color = if ((tint?.luminance() ?: 0f) > 0.3f) Color(0xFF0F172A) else Color.White, fontSize = with(density) { (size * 0.36f).toSp() }, lineHeight = with(density) { (size * 0.4f).toSp() }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+fun Tap(sign: ImageVector, said: String, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current, size: Dp = 24.dp, onClick: () -> Unit) =
+    Box(modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = said }, Alignment.Center) { Sign(sign, size, tint) }
+
+/** Small pictures already read: a list that scrolls draws them at once. */
+private object Small {
+    private val kept = LinkedHashMap<String, ImageBitmap>()
+    operator fun get(of: String) = kept[of]
+    fun put(of: String, picture: ImageBitmap) { kept[of] = picture; while (kept.size > 200) kept.remove(kept.keys.first()) }
+}
+
+@Composable
+private fun small(of: String, load: suspend () -> Path?): ImageBitmap? = produceState(Small[of], of) {
+    value = Small[of]
+    if (value == null && of.isNotEmpty()) value = load()?.let { at -> withContext(Dispatchers.Default) { drawn(at.toString(), 200) } }?.also { Small.put(of, it) }
+}.value
+
+private fun lettersOf(name: String) = name.split(' ', ',').mapNotNull { it.firstOrNull(Char::isLetterOrDigit) }.take(2).joinToString("") { it.uppercase() }.ifEmpty { "?" }
+
+/** A person is round, a room and an organization have corners. Letters first: no picture waits for the network. */
+@Composable
+fun Face(name: String, id: Int, size: Dp = 40.dp, tint: Color? = null, photo: String = "", square: Boolean = false) {
+    val space = LocalSpace.current; val picture = small(photo) { space?.face(photo) }; val colour = tint ?: Color(im.savy.app.faceColour(id))
+    Box(Modifier.size(size).clip(if (square) RoundedCornerShape(size * 0.3f) else CircleShape).background(colour).clearAndSetSemantics {}, Alignment.Center) {
+        if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Letters(name, size, colour)
     }
 }
+
+@Composable
+private fun Letters(name: String, size: Dp, on: Color) {
+    // The field does not grow with the phone's letters, so its own do not either. A light colour of a skin or a project carries dark letters.
+    val density = LocalDensity.current
+    Text(remember(name) { lettersOf(name) }, color = if (on.luminance() > 0.3f) Color(0xFF0F172A) else Color.White, fontSize = with(density) { (size * 0.36f).toSp() }, lineHeight = with(density) { (size * 0.4f).toSp() }, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+}
+
+/** The mark of an organization as its own page shows it, or its letters in its colour. */
+@Composable
+fun Mark(space: Space, company: Company, size: Dp = 44.dp) = Mark(company.name, company.logo, size, colour(company.about.colours.let { if (it.mode == "dark") it.dark else it.light }["primary"]) ?: MaterialTheme.colorScheme.primary) { space.face(company.logo) }
+
+@Composable
+fun Mark(name: String, mark: String, size: Dp, tint: Color, load: suspend () -> Path?) {
+    val picture = small(mark, load); val how = remember(picture) { picture?.let(::groundOf) }
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(how?.ground ?: tint).clearAndSetSemantics {}, Alignment.Center) {
+        if (picture == null || how == null) Letters(name, size, tint)
+        else Image(picture, null, Modifier.fillMaxSize().padding(if (how.fills) 0.dp else size * 0.14f), contentScale = if (how.fills) ContentScale.Crop else ContentScale.Fit)
+    }
+}
+
+class Ground(val ground: Color, val fills: Boolean)
+
+/** A mark that leaves its corners free stands on white, a white one on dark; one with a ground of its own fills the field. */
+fun groundOf(picture: ImageBitmap): Ground? = runCatching {
+    val dots = picture.toPixelMap(); var seen = 0; var light = 0f
+    for (i in 0 until 16) for (j in 0 until 16) { val dot = dots[(dots.width - 1) * i / 15, (dots.height - 1) * j / 15]; if (dot.alpha > 0.5f) { seen++; light += dot.luminance() } }
+    val free = listOf(dots[0, 0], dots[dots.width - 1, 0], dots[0, dots.height - 1], dots[dots.width - 1, dots.height - 1]).any { it.alpha < 0.5f }
+    Ground(if (seen > 0 && light / seen > 0.8f && free) Color(0xFF0F172A) else Color.White, !free)
+}.getOrNull()
 
 /** The words of a message as they were meant. */
 @Composable
@@ -102,8 +176,8 @@ fun Read(blocks: List<Block>, me: Int, style: TextStyle = MaterialTheme.typograp
         for (block in blocks) when (block) {
             is Block.Text -> Text(styled(block.words, me), style = if (block.heading > 0) (if (block.heading < 3) MaterialTheme.typography.titleMedium else style).copy(fontWeight = FontWeight.SemiBold) else style)
             is Block.Item -> Row(Modifier.padding(start = (block.level * 16).dp)) { Text(block.mark, Modifier.width(if (block.mark.length > 2) 30.dp else 20.dp), style = style); Text(styled(block.words, me), style = style) }
-            is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(3.dp).fillMaxHeight().background(colours.outline)); Column(Modifier.padding(start = 10.dp)) { Read(block.blocks, me, style.copy(color = colours.onSurfaceVariant)) } }
-            is Block.Code -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colours.background).horizontalScroll(rememberScrollState()).padding(10.dp)) {
+            is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(3.dp).fillMaxHeight().clip(CircleShape).background(colours.outline)); Column(Modifier.padding(start = 10.dp)) { Read(block.blocks, me, style.copy(color = colours.onSurfaceVariant)) } }
+            is Block.Code -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colours.background).horizontalScroll(rememberScrollState()).padding(10.dp)) {
                 // A line without an end is wider than a screen can be measured.
                 Text(remember(block) { block.text.split('\n').joinToString("\n") { line -> line.chunked(500).joinToString("\n") } }, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, color = colours.onSurface)
             }

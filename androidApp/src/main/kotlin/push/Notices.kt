@@ -13,7 +13,12 @@ import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Shader
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import im.savy.app.ui.drawn
+import im.savy.app.ui.groundOf
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -70,7 +75,7 @@ object Notices {
     fun forget(context: Context, company: String) { standing(context, company).forEach { NotificationManagerCompat.from(context).cancel(it.tag, ONE) }; NotificationManagerCompat.from(context).cancel(company, BUNDLE) }
 
     /** [look] = the company's name, '' where there is one alone, and its colour. [mine] = what the person answered here: it joins the talk without a sound. */
-    @Synchronized fun show(context: Context, company: String, look: Pair<String, String>, notice: PushNotice, mine: String? = null): Boolean {
+    @Synchronized fun show(context: Context, company: String, look: Pair<String, String>, notice: PushNotice, mine: String? = null, mark: Path? = null): Boolean {
         if (!may(context)) return false
         val manager = NotificationManagerCompat.from(context); val data = notice.data; val tag = tagOf(company, notice)
         val colour = runCatching { Color.parseColor(look.second) }.getOrDefault(context.getColor(R.color.brand))
@@ -91,7 +96,7 @@ object Notices {
                 .addRemoteInput(RemoteInput.Builder(WORDS).setLabel(context.getString(R.string.reply)).build()).setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).setAllowGeneratedReplies(true).build())
             built.addAction(NotificationCompat.Action.Builder(R.drawable.ic_notice, context.getString(R.string.mark_read), asks(context, company, tag, notice, NoticeReceiver.READ))
                 .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build())
-        } else built.setContentTitle(notice.title).setContentText(notice.body).setStyle(NotificationCompat.BigTextStyle().bigText(notice.body)).setCategory(NotificationCompat.CATEGORY_STATUS)
+        } else built.setLargeIcon(mark?.let(::tile)).setContentTitle(notice.title).setContentText(notice.body).setStyle(NotificationCompat.BigTextStyle().bigText(notice.body)).setCategory(NotificationCompat.CATEGORY_STATUS)
         // A bundle of our own: the phone's would open nothing, and a tap on it would sweep away what nobody read.
         manager.notify(company, BUNDLE, NotificationCompat.Builder(context, "other").setSmallIcon(R.drawable.ic_notice).setColor(colour).setGroup(company).setGroupSummary(true)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setSubText(look.first.ifEmpty { null }).setSilent(true)
@@ -124,6 +129,15 @@ object Notices {
         paint.color = Color.WHITE; paint.textSize = side * 0.38f; paint.typeface = Typeface.DEFAULT_BOLD; paint.textAlign = Paint.Align.CENTER
         on.drawText(letters, side / 2f, side / 2f - (paint.ascent() + paint.descent()) / 2, paint)
         return out
+    }
+
+    /** The mark of the organization on its field, as the app draws it: what is no message of a person comes from the organization. */
+    private fun tile(mark: Path): Bitmap? = drawn(mark.toString(), 200)?.let { picture ->
+        val how = groundOf(picture) ?: return null; val side = 128f; val out = createBitmap(128, 128); val on = Canvas(out); val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG); val field = RectF(0f, 0f, side, side)
+        on.clipPath(android.graphics.Path().apply { addRoundRect(field, side * 0.28f, side * 0.28f, android.graphics.Path.Direction.CW) }); paint.color = how.ground.toArgb(); on.drawRect(field, paint)
+        val by = if (how.fills) maxOf(side / picture.width, side / picture.height) else side * 0.72f / maxOf(picture.width, picture.height)
+        val w = picture.width * by; val h = picture.height * by; paint.color = Color.BLACK
+        on.drawBitmap(picture.asAndroidBitmap(), null, RectF((side - w) / 2, (side - h) / 2, (side + w) / 2, (side + h) / 2), paint); out
     }
 
     /** For the next notice of this person. */

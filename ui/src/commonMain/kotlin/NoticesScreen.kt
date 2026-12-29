@@ -4,15 +4,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -27,10 +31,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import im.savy.app.Savy
 import im.savy.app.Space
@@ -52,10 +56,9 @@ fun NoticesScreen(savy: Savy, space: Space, company: Company, back: () -> Unit) 
     LaunchedEffect(seen, company.about.device) { if (seen) { val got = space.table(); if (got != null) { table = got; said = "" } else if (table == null) said = words.noAnswerNow } }
     // One after the other: each answer is the whole table.
     fun change(by: suspend () -> Table?, now: (Table) -> Table) { val was = table ?: return; table = now(was); said = ""; scope.launch { one.withLock { val got = by(); if (got == null) said = words.notSaved; table = got ?: space.table() ?: was } } }
-    Column(Modifier.fillMaxSize()) {
-        Bar(words.notices, company.name, back)
+    Page({ Bar(words.notices, company.name, back) }) {
         if (said.isNotEmpty()) Line(said)
-        LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().testTag("notices")) {
+        LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).testTag("notices")) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!rings) { Text(words.silent, style = MaterialTheme.typography.bodyLarge); Button(ask, Modifier.testTag("let-ring")) { Text(words.letRing) } }
@@ -73,7 +76,7 @@ fun NoticesScreen(savy: Savy, space: Space, company: Company, back: () -> Unit) 
             }
             val cols = table?.cols.orEmpty()
             for (group in table?.groups.orEmpty()) {
-                item("g" + group.label) { Text(group.label, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 10.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
+                item("g" + group.label) { Text(group.label, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer) }
                 items(group.rows, { it.id }) { row ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Text(row.label, style = MaterialTheme.typography.bodyLarge)
@@ -82,7 +85,6 @@ fun NoticesScreen(savy: Savy, space: Space, company: Company, back: () -> Unit) 
                             for (col in cols.sortedBy { it.id != "app" }) row.cells[col.id]?.let { on -> FilterChip(on, { change({ space.choose(row.id, col.id, !on) }) { it.with(row.id, col.id, !on) } }, { Text(col.label) }, Modifier.testTag("${row.id}-${col.id}")) }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
         }
@@ -106,7 +108,7 @@ fun Asks(savy: Savy, space: Space, company: Company) {
 @Composable
 private fun Card(said: String, yes: String, does: () -> Unit, no: String = "", not: () -> Unit = {}) {
     val colours = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().background(colours.primaryContainer).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp).testTag("asks")) {
+    Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colours.primaryContainer).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp).testTag("asks")) {
         Text(said, style = MaterialTheme.typography.bodyLarge, color = colours.onSurface)
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(does, Modifier.testTag("yes")) { Text(yes) }; if (no.isNotEmpty()) TextButton(not, Modifier.testTag("no")) { Text(no, color = colours.onPrimaryContainer) } }
     }

@@ -52,7 +52,7 @@ def _():
 
 @step("a site without a CRM")
 def _():
-    write("address", "https://example.com/some/page"); tap(tag="continue"); find(tag="said", contains="There is no CRM at example.com"); picture("02-no-crm")
+    write("address", "https://example.com/some/page"); tap(tag="continue"); find(tag="said", contains="There is no Savy at example.com"); picture("02-no-crm")
 
 
 @step("the browser closed without an answer, once more, then Do not connect")
@@ -99,6 +99,22 @@ def _():
     end = time.time() + 20
     while time.time() < end and not any(m["replies"] and m["replies"]["count"] == 2 for m in room["other"].read(room["id"]) if m["id"] == root): time.sleep(1)
     hide_keyboard(); picture("09-thread"); shell("input keyevent KEYCODE_BACK"); find(contains="2 replies"); picture("10-back-in-the-room")
+
+
+@step("the look: pages slide, the way back follows the finger, what a press on a message offers")
+def _():
+    upright(); to_list(); picture("L1-list"); w, h = size(); name = room["name"]; said = []
+    row = next(n for n in nodes() if n.get("text") == name)
+    # Slow, or no picture of a screen would catch it.
+    shell("settings put global animator_duration_scale 8"); shell("input tap %d %d" % middle(row)); picture("L2-slides-in"); picture("L3-slides-in"); time.sleep(3)
+    shell("settings put global animator_duration_scale 1"); find(tag="messages"); picture("L4-room")
+    # Taken half the way back and let go near the edge it came from: the room stays.
+    held = subprocess.Popen(["adb", "shell", f"input motionevent DOWN 3 {h // 2}; for x in 40 90 160 260 380 500 620; do input motionevent MOVE $x {h // 2}; done; sleep 4; for x in 400 200 60 5; do input motionevent MOVE $x {h // 2}; done; input motionevent UP 5 {h // 2}"])
+    time.sleep(2.5); picture("L5-held-half-way"); held.wait(); time.sleep(1.5); assert has("write"), texts(); said.append("let go: the room is still there")
+    swipe(3, h // 2, w * 2 // 3, h // 2, 300); time.sleep(1); assert has("rooms"), texts(); said.append("pulled: the list")
+    open_room(name); hide_keyboard(); a, b = middle(next(n for n in nodes() if n.get("text") == "Hello from the phone"))
+    shell(f"input swipe {a} {b} {a} {b} 900"); time.sleep(1.5); picture("L6-pressed"); assert seen_on("Copy the text"), texts(); audit("a message pressed"); tap(contains="Copy the text"); time.sleep(1); assert has("write"), texts()
+    return "; ".join(said)
 
 
 @step("flight mode and back loses and doubles nothing")

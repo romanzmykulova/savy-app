@@ -1,5 +1,6 @@
 package im.savy.app.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -8,12 +9,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -21,7 +25,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,6 +52,8 @@ import im.savy.app.Signing
 import im.savy.app.account.Found
 import im.savy.app.account.Hello
 import im.savy.app.account.siteAddress
+import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 
 /** What is to be read of a sign-in that is under way or came to nothing; '' = none is. */
 fun said(signing: Signing, words: Words) = when (signing) {
@@ -115,9 +120,12 @@ fun AddCompany(look: suspend (String) -> Found, signIn: (Hello) -> Boolean, sign
     val above = if (maxHeight < 480.dp) 12.dp else 48.dp
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = above)) {
-            if (back != null) TextButton({ calm(); back() }, Modifier.padding(bottom = 8.dp)) { Text("← " + words.back) }
-            Text("Savy", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(8.dp))
+            if (back != null) Tap(Signs.back, words.back, Modifier.padding(bottom = 8.dp).offset((-12).dp)) { calm(); back() }
+            // Savy's own mark, until an organization answered: then it is theirs the person goes to.
+            val to = when (signing) { is Signing.Away -> signing.name to signing.mark; is Signing.Trading -> signing.name to signing.mark; else -> null }
+            if (to == null) Image(Signs.savy, null, Modifier.size(72.dp, 57.dp))
+            else Mark(to.first, to.second, 64.dp, MaterialTheme.colorScheme.primary) { Path(to.second).takeIf { SystemFileSystem.exists(it) } }
+            Spacer(Modifier.height(24.dp))
             Text(words.addCompany, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(12.dp))
             Text(words.addCompanyWhy, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -126,7 +134,7 @@ fun AddCompany(look: suspend (String) -> Found, signIn: (Hello) -> Boolean, sign
                 typed, { typed = it; outcome = ""; if (signing !is Signing.Trading) calm() },
                 Modifier.fillMaxWidth().testTag("address"),
                 label = { Text(words.address) }, placeholder = { Text(words.addressExample) },
-                singleLine = true, isError = wrong, readOnly = looking,
+                shape = RoundedCornerShape(16.dp), singleLine = true, isError = wrong, readOnly = looking,
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { go() }),
             )
@@ -137,7 +145,7 @@ fun AddCompany(look: suspend (String) -> Found, signIn: (Hello) -> Boolean, sign
                 style = MaterialTheme.typography.bodyLarge, color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            Button({ go() }, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("continue"), enabled = !looking && signing !is Signing.Trading && typed.isNotBlank()) { Text(words.goOn, style = MaterialTheme.typography.titleMedium) }
+            Button({ go() }, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("continue"), shape = RoundedCornerShape(16.dp), enabled = !looking && signing !is Signing.Trading && typed.isNotBlank()) { Text(words.goOn, style = MaterialTheme.typography.titleMedium) }
         }
     }
     }

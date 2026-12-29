@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -31,13 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import im.savy.app.Space
 import im.savy.app.rooms.Attached
 import im.savy.app.rooms.FileOf
@@ -67,10 +64,10 @@ fun Filed(space: Space, file: FileOf) {
     val picture by produceState(if (isPicture) Drawn[mark] else null, mark) { if (isPicture && value == null) value = space.picture(file)?.let { at -> withContext(Dispatchers.Default) { drawn(at.toString(), MOST) } }?.also { Drawn.put(mark, it) } }
     Column(Modifier.padding(top = 4.dp)) {
         val there = picture
-        if (there != null) Image(there, file.name, Modifier.widthIn(max = 260.dp).heightIn(min = 48.dp, max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = open).testTag("picture"), contentScale = ContentScale.Fit)
+        if (there != null) Image(there, file.name, Modifier.widthIn(max = 260.dp).heightIn(min = 48.dp, max = 320.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = open).testTag("picture"), contentScale = ContentScale.Fit)
         // Its place is kept while it comes: the talk does not jump.
-        else if (isPicture) Box(Modifier.size(200.dp, 150.dp).clip(RoundedCornerShape(12.dp)).background(colours.surfaceVariant).clickable(onClick = open).padding(12.dp), Alignment.Center) { Text("🖼 ${file.name}", style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-        else Text("📎 ${file.name} · ${sizeOf(file.size)}", Modifier.clip(RoundedCornerShape(10.dp)).background(colours.surfaceVariant).clickable(onClick = open).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 13.dp).testTag("file"), style = MaterialTheme.typography.bodyMedium)
+        else if (isPicture) Column(Modifier.size(200.dp, 150.dp).clip(RoundedCornerShape(18.dp)).background(colours.surfaceVariant).clickable(onClick = open).padding(12.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { Sign(Signs.picture, 28.dp, colours.onSurfaceVariant); Text(file.name, style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        else Row(Modifier.clip(RoundedCornerShape(18.dp)).background(colours.surfaceVariant).clickable(onClick = open).padding(horizontal = 10.dp, vertical = 4.dp).testTag("file"), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Kind(file.name); Column(Modifier.weight(1f, false).padding(end = 6.dp)) { Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(sizeOf(file.size), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant) } }
         if (goes || failed) Text(if (goes) words.loading else words.noOpen, Modifier.padding(4.dp), style = MaterialTheme.typography.bodySmall, color = if (failed) colours.error else colours.onSurfaceVariant)
     }
 }
@@ -80,27 +77,34 @@ fun Filed(space: Space, file: FileOf) {
 fun Chosen(file: Attached, drop: (() -> Unit)?) {
     val words = LocalWords.current; val colours = MaterialTheme.colorScheme
     val picture by produceState<ImageBitmap?>(null, file.path) { if (file.isPicture) value = withContext(Dispatchers.Default) { drawn(file.path, 300) } }
-    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(colours.surfaceVariant).testTag("chosen"), verticalAlignment = Alignment.CenterVertically) {
-        picture?.let { Image(it, null, Modifier.size(56.dp), contentScale = ContentScale.Crop) }
+    Row(Modifier.clip(RoundedCornerShape(18.dp)).background(if (drop == null) colours.surfaceVariant else colours.background).testTag("chosen").padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        picture?.let { Image(it, null, Modifier.padding(vertical = 6.dp).size(44.dp).clip(RoundedCornerShape(13.dp)), contentScale = ContentScale.Crop) } ?: Kind(file.name)
         Column(Modifier.widthIn(max = 150.dp).padding(start = 10.dp, end = if (drop == null) 10.dp else 0.dp, top = 8.dp, bottom = 8.dp)) {
-            Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sizeOf(file.size), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
         }
-        if (drop != null) Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = drop).semantics { contentDescription = words.takeOff(file.name) }, Alignment.Center) { Text("✕", Modifier.clearAndSetSemantics {}, fontSize = 16.sp) }
+        if (drop != null) Tap(Signs.off, words.takeOff(file.name), tint = colours.onSurfaceVariant, size = 20.dp, onClick = drop)
     }
 }
 
 @Composable
-fun ChosenOnes(files: List<Attached>, drop: (Attached) -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { files.forEach { Chosen(it) { drop(it) } } }
+fun ChosenOnes(files: List<Attached>, drop: (Attached) -> Unit) = Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { files.forEach { Chosen(it) { drop(it) } } }
 
-/** 📎 beside the box. */
+/** What a file is, by the end of its name. */
+@Composable
+private fun Kind(name: String) = Column(Modifier.padding(vertical = 6.dp).size(44.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.primaryContainer), Arrangement.Center, Alignment.CenterHorizontally) {
+    val end = name.substringAfterLast('.', "").takeIf { it.length in 1..4 }; val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    if (end == null) Sign(Signs.file, 24.dp, ink) else Text(end.uppercase(), color = ink, fontSize = with(LocalDensity.current) { 12.dp.toSp() }, lineHeight = with(LocalDensity.current) { 14.dp.toSp() }, fontWeight = FontWeight.Bold, maxLines = 1)
+}
+
+/** The ways to a file, inside the box. */
 @Composable
 fun Clip(ways: Picker) {
     val words = LocalWords.current; var open by remember { mutableStateOf(false) }
     Box {
-        Box(Modifier.size(48.dp, 56.dp).clip(CircleShape).clickable { open = true }.semantics { contentDescription = words.attach }.testTag("attach"), Alignment.Center) { Text("📎", Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
-        DropdownMenu(open, { open = false }) {
-            for ((said, does) in listOf(words.photos to ways.photos, words.camera to ways.camera, words.file to ways.files)) DropdownMenuItem({ Text(said, style = MaterialTheme.typography.bodyLarge) }, { open = false; does() })
+        Tap(Signs.add, words.attach, Modifier.testTag("attach"), MaterialTheme.colorScheme.onSurfaceVariant) { open = true }
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(18.dp), containerColor = MaterialTheme.colorScheme.background) {
+            for ((sign, said, does) in listOf(Triple(Signs.picture, words.photos, ways.photos), Triple(Signs.camera, words.camera, ways.camera), Triple(Signs.file, words.file, ways.files))) DropdownMenuItem({ Text(said, style = MaterialTheme.typography.bodyLarge) }, { open = false; does() }, leadingIcon = { Sign(sign, 22.dp) })
         }
     }
 }

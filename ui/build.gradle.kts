@@ -20,8 +20,10 @@ kotlin {
         api(libs.compose.runtime)
         implementation(libs.compose.foundation)
         api(libs.compose.ui)
+        implementation(libs.compose.animation)
+        implementation(libs.compose.backhandler)
         implementation(libs.compose.material3)
         implementation(libs.kotlinx.datetime)
     }
-    sourceSets.androidMain.dependencies { implementation(libs.androidx.activity.compose); implementation(libs.androidx.core.ktx) }
+    sourceSets.androidMain.dependencies { implementation(libs.androidx.activity.compose); implementation(libs.androidx.core.ktx); implementation(libs.androidsvg) }
 }

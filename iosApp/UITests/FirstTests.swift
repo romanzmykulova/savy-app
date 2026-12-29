@@ -12,11 +12,11 @@ final class FirstTests: XCTestCase {
 
     func test1AddressIsTypedAndAnswered() {
         app.launchArguments = ["-AppleLanguages", "(en)"]; app.launch()
-        XCTAssert(holding("Add your company").waitForExistence(timeout: 30)); picture("01-first")
+        XCTAssert(holding("Connect Savy").waitForExistence(timeout: 30)); picture("01-first")
         thing("address").tap(); app.typeText("nonsense"); picture("02-keyboard"); thing("continue").tap()
         XCTAssert(holding("not an address").waitForExistence(timeout: 10)); picture("03-no-address")
         thing("address").tap(); app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "demo-cs.savy.im\n")
-        XCTAssert(holding("No CRM that knows this app").waitForExistence(timeout: 30)); picture("04-not-for-app")
+        XCTAssert(holding("No Savy that knows this app").waitForExistence(timeout: 30)); picture("04-not-for-app")
     }
 
     func test2CzechAndDark() {

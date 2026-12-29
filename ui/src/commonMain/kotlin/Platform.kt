@@ -5,9 +5,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import im.savy.app.rooms.Attached
 import kotlinx.io.files.Path
 
-/** The phone's own way back (Android's button and gesture; an iPhone has none, there the arrow on the screen leads). */
-@Composable expect fun PhoneBack(enabled: Boolean, back: () -> Unit)
-
 /** The clock and signs of the phone over our bar, its way back under our page: light ones on what is dark. */
 @Composable expect fun PhoneBar(dark: Boolean, pageDark: Boolean)
 
@@ -19,5 +16,8 @@ class Picker(val photos: () -> Unit, val camera: () -> Unit, val files: () -> Un
 /** null = this phone cannot choose one yet. [got] false = not all that was chosen could be read. */
 @Composable expect fun picker(into: Path, got: (List<Attached>, Boolean) -> Unit): Picker?
 
-/** A picture of ours, no larger than it is drawn. null = that is none. */
+/** A picture of ours, no larger than it is drawn; a drawing (SVG) as large as [most]. null = that is none. */
 expect fun drawn(path: String, most: Int): ImageBitmap?
+
+/** Is that a drawing (SVG), not a picture of dots? */
+fun isDrawing(bytes: ByteArray) = bytes.copyOf(minOf(bytes.size, 600)).decodeToString().let { "<svg" in it || it.trimStart('\uFEFF', ' ', '\n', '\r').startsWith("<?xml") }

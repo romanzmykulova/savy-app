@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ground">#FFFFFF</color>
-    <color name="brand">#2563EB</color>
+    <color name="brand">#0A70F5</color>
     <!-- The first moment, before Compose draws. -->
     <style name="Theme.Savy" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>

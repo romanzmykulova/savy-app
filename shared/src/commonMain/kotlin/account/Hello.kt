@@ -15,6 +15,7 @@ data class Hello(
     val name: String = "",
     val address: String = "",
     val connect: String = "",
+    val logo: String = "",
 )
 
 sealed interface Found {

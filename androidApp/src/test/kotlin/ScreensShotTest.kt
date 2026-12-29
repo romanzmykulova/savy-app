@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import im.savy.app.store.Folder
@@ -35,8 +36,11 @@ class ScreensShotTest {
         fun put(name: String, text: String) = File(at, name).apply { parentFile!!.mkdirs() }.writeText(text)
         val violet = """{"primary":"#7c3aed","text-on-primary":"#ffffff","primary-soft":"#ede4fb","primary-text":"#5b21b6","bg":"#ffffff","bg-alt":"#f4f0fa","surface":"#ffffff","surface-2":"#f4f0fa","border":"#e6ddf3","text":"#2a2433","text-secondary":"#564c66"}"""
         val night = """{"primary":"#a78bfa","text-on-primary":"#1c1430","primary-soft":"#2e2350","primary-text":"#c4b5fd","bg":"#171226","bg-alt":"#110d1d","surface":"#1f1833","surface-2":"#2a2145","border":"#372c58","text":"#f3f0fa","text-secondary":"#cfc6e4"}"""
-        put("companies.json", """{"companies":[{"address":"https://crm.example.com","name":"Orchard & Sons","about":{"person":{"id":1,"name":"Marta Example"},"features":{"team_chat":true,"push":true},"push_key":"x","colours":{"mode":"$mode","light":$violet,"dark":$night}}},{"address":"https://two.example.com","name":"Lighthouse","about":{"person":{"id":9,"name":"Marta Example"},"features":{"team_chat":true}}}],"open":"https://crm.example.com"}""")
-        put("crm.example.com/rooms.json", """{"rooms":[{"id":1,"title":"🔥 Harvest","people_count":6,"unread":true,"calls":2,"last_message_at":"2026-12-28T08:04:00Z","project":{"id":4,"name":"Harvest","color":"#b45309"}},{"id":2,"title":"Tomas Example","direct":true,"faces":[2],"people_count":2,"unread":true,"last_message_at":"2026-12-28T07:00:00Z"},{"id":3,"title":"Everybody, with a name much too long for one line of a phone","topic":"What concerns us all","people_count":41,"last_message_at":"2026-12-20T07:00:00Z"}],"people":{"1":{"id":1,"name":"Marta Example"},"2":{"id":2,"name":"Tomas Example"},"3":{"id":3,"name":"Ada","ai":true}},"me":{"id":1}}""")
+        put("companies.json", """{"companies":[{"address":"https://crm.example.com","name":"Orchard & Sons","about":{"person":{"id":1,"name":"Marta Example"},"features":{"team_chat":true,"push":true},"push_key":"x","colours":{"mode":"$mode","light":$violet,"dark":$night}}},{"address":"https://two.example.com","name":"Lighthouse","about":{"person":{"id":9,"name":"Marta Example"},"features":{"team_chat":true}}}],"open":"https://crm.example.com"}""".replace(""""name":"Orchard & Sons",""", """"name":"Orchard & Sons","logo":"https://crm.example.com/mark.svg",""").replace(""""name":"Lighthouse",""", """"name":"Lighthouse","logo":"https://two.example.com/lamp.svg","""))
+        fun lies(url: String) = "faces/" + java.security.MessageDigest.getInstance("SHA-256").digest(url.encodeToByteArray()).take(16).joinToString("") { "%02x".format(it) }
+        put("crm.example.com/" + lies("https://crm.example.com/mark.svg"), """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="24" r="14" fill="#7c3aed"/><path d="M20 11C20 6 24 3 28 3C28 8 24 11 20 11Z" fill="#15803d"/></svg>""")
+        put("two.example.com/" + lies("https://two.example.com/lamp.svg"), """<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"><path d="M8 38L12 12H18L22 38ZM10 8H20V4H10Z" fill="#ffffff"/></svg>""")
+        put("crm.example.com/rooms.json", """{"rooms":[{"id":1,"title":"🔥 Harvest","people_count":6,"can":{"write":true},"unread":true,"calls":2,"last_message_at":"2026-12-28T08:04:00Z","last":{"id":6,"author":3,"by":"Ada","ai":true,"text":"Marta Example the forecast: Day Rain Tue 10 % Wed 80 %"},"project":{"id":4,"name":"Harvest","color":"#b45309"}},{"id":2,"title":"Tomas Example","direct":true,"faces":[2],"people_count":2,"unread":true,"last_message_at":"2026-12-28T07:00:00Z","last":{"id":7,"author":2,"by":"Tomas Example","text":"See you at the gate at eight"}},{"id":3,"title":"Everybody, with a name much too long for one line of a phone","topic":"What concerns us all","people_count":41,"muted":true,"last":{"id":8,"author":1,"by":"Marta Example","text":"Thank you all for the harvest"},"last_message_at":"2026-12-20T07:00:00Z"}],"people":{"1":{"id":1,"name":"Marta Example"},"2":{"id":2,"name":"Tomas Example"},"3":{"id":3,"name":"Ada","ai":true}},"me":{"id":1}}""")
         put("crm.example.com/owner.json", "1"); put("two.example.com/owner.json", "9")
         put("two.example.com/rooms.json", """{"rooms":[{"id":1,"title":"Lamps","people_count":3,"calls":1,"unread":true}]}""")
         val apple = File(at, "apple.png").apply { android.graphics.Bitmap.createBitmap(400, 300, android.graphics.Bitmap.Config.ARGB_8888).also { it.eraseColor(0xFFB91C1C.toInt()) }.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, outputStream()) }
@@ -45,8 +49,9 @@ class ScreensShotTest {
         put("crm.example.com/unsent.json", """[{"key":"k","room":1,"root":0,"text":"Then I order the crates.","at":"2026-12-28T08:06:00Z"},{"key":"l","room":1,"root":0,"text":"And ladders","at":"2026-12-28T08:06:00Z","refused":"The room is archived."}]""")
         put("crm.example.com/room-1.json", """{"seq":9,"readTo":3,"messages":[
             {"id":1,"room":1,"author":2,"md":"Morning! The **north field** is ready, see https://example.com/plan","at":"2026-12-27T08:00:00Z","seq":1},
-            {"id":2,"room":1,"author":2,"md":"- ladders\n- crates: `40`\n\n> Who brings the van?","at":"2026-12-27T08:01:00Z","seq":2,"replies":{"count":3}},
-            {"id":3,"room":1,"author":1,"md":"I do.","at":"2026-12-27T08:03:00Z","seq":3,"edited":true},
+            {"id":2,"room":1,"author":2,"md":"- ladders\n- crates: `40`\n\n> Who brings the van?","at":"2026-12-27T08:01:00Z","seq":2,"replies":{"count":3,"faces":[1,3],"last_at":"2026-12-27T09:12:00Z"}},
+            {"id":31,"room":1,"author":1,"md":"I do, see [the plan](https://example.com/plan) and `van 2`.","at":"2026-12-27T08:02:00Z","seq":3},
+            {"id":32,"room":1,"author":1,"md":"At **seven**.","at":"2026-12-27T08:03:00Z","seq":3,"edited":true},
             {"id":4,"room":1,"author":2,"kind":"event","html":"<b>Tomas Example</b> added Ada","at":"2026-12-28T08:00:00Z","seq":4},
             {"id":5,"room":1,"author":3,"ai":true,"md":"@[Marta Example](user:1) the forecast:\n\n| Day | Rain |\n|---|---|\n| Tue | 10 % |\n| Wed | 80 % |","at":"2026-12-28T08:04:00Z","seq":5,"files":[{"id":1,"name":"forecast.pdf","size":240000,"url":"https://example.com/f"}]},{"id":6,"room":1,"author":2,"at":"2026-12-28T08:05:00Z","seq":6,"files":[{"id":2,"name":"apples.png","mime":"image/png","size":240000,"url":"https://crm.example.com/f"}]}]}""")
         return Savy(object : Phone {
@@ -63,9 +68,13 @@ class ScreensShotTest {
         rule.onNodeWithText("🔥 Harvest").performClick(); rule.waitForIdle()
         Thread.sleep(400); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/$name-room.png")
         rule.onNodeWithTag("title").assertExists()
+        rule.onNodeWithTag("messages").performScrollToNode(androidx.compose.ui.test.hasTestTag("thread")); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/$name-up.png")
+        rule.mainClock.autoAdvance = false; rule.onNodeWithTag("thread").performClick(); for (n in 1..16) { rule.mainClock.advanceTimeByFrame(); if (n in listOf(6, 9, 13)) rule.onRoot().captureRoboImage("build/pictures/$name-slides-$n.png") }
+        rule.mainClock.autoAdvance = true; Thread.sleep(200); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/$name-thread.png")
     }
 
     @Test fun mixed() = walk("mixed", "mixed")
+    @Test fun light() = walk("light", "light")
     @Test fun darkLarge() = walk("dark-large", "dark", 1.5f)
     @Test fun companies() {
         val savy = savy("light"); rule.setContent { SavyApp(savy) }; rule.onNodeWithTag("companies").performClick(); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/companies.png"); rule.onAllNodesWithTag("bell")[0].performClick(); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/notices.png")

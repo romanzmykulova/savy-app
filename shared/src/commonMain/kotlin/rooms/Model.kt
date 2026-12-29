@@ -18,6 +18,8 @@ internal object PeopleAsSaid : JsonTransformingSerializer<Map<Int, Person>>(MapS
     override fun transformDeserialize(element: JsonElement) = if (element is JsonArray) JsonObject(emptyMap()) else element
 }
 @Serializable data class RoomProject(val id: Int = 0, val name: String = "", val color: String = "", val hidden: Boolean = false)
+/** The beginning of what was written last. */
+@Serializable data class Last(val id: Int = 0, val author: Int = 0, val by: String = "", @SerialName("ai") val byAi: Boolean = false, val text: String = "")
 @Serializable data class RoomCan(val write: Boolean = false)
 
 @Serializable
@@ -38,6 +40,8 @@ data class Room(
     @SerialName("last_message_at") val lastAt: String? = null,
     val seq: Long = 0,
     val can: RoomCan = RoomCan(),
+    /** null = nothing was written yet, or an older CRM does not say. */
+    val last: Last? = null,
 )
 
 @Serializable data class FileOf(val id: Int = 0, val name: String = "", val mime: String = "", val size: Long = 0, val url: String = "")
@@ -73,7 +77,7 @@ data class Message(
 @Serializable data class RoomMe(val id: Int = 0)
 /** What `GET /rooms` says, and what the phone keeps of it. */
 @Serializable data class RoomList(val rooms: List<Room> = emptyList(), val people: People = emptyMap(), val me: RoomMe = RoomMe())
-@Serializable data class Pulse(val id: Int = 0, val seq: Long = 0, val unread: Boolean = false, val calls: Int = 0, @SerialName("last_message_at") val lastAt: String? = null)
+@Serializable data class Pulse(val id: Int = 0, val seq: Long = 0, val unread: Boolean = false, val calls: Int = 0, @SerialName("last_message_at") val lastAt: String? = null, val last: Last? = null)
 
 @Serializable
 data class Page(

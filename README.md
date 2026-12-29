@@ -1,6 +1,6 @@
 # Savy
 
-The phone app of the Savy CRM: Team Chat, AI chats and voice calls, for more than one company at once. Android first; the iPhone app comes from the same code. **In the making: there is nothing to install yet.**
+The phone app of Savy: Team Chat, AI chats and voice calls, for more than one organization at once. Android first; the iPhone app comes from the same code. To install it: [savy.im/app](https://savy.im/app/).
 
 | | |
 |---|---|

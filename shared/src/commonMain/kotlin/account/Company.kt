@@ -19,9 +19,14 @@ data class Features(
 @Serializable
 data class Colours(val palette: String = "", val mode: String = "", val light: Map<String, String> = emptyMap(), val dark: Map<String, String> = emptyMap())
 
+/** What this Savy calls itself, and its mark: an address there, '' = it has none. */
+@Serializable
+data class Brand(val name: String = "", val logo: String = "")
+
 /** What `GET /app/me` says. */
 @Serializable
 data class About(
+    val site: Brand = Brand(),
     val person: Me = Me(),
     val language: String = "",
     val features: Features = Features(),
@@ -33,8 +38,8 @@ data class About(
     val colours: Colours = Colours(),
 )
 
-/** One company of the person. Everything hangs on it: its client, its session, its files. No secret stands here. */
+/** One organization of the person. Everything hangs on it: its client, its session, its files. No secret stands here. */
 @Serializable
-data class Company(val address: String, val name: String, val about: About = About()) {
+data class Company(val address: String, val name: String, val about: About = About(), val logo: String = "") {
     val host get() = address.removePrefix("https://")
 }

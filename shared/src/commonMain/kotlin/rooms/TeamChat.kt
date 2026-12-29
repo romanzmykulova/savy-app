@@ -75,7 +75,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     suspend fun refresh() {
         // What came while the CRM was answering is not in its answer.
         val stood = standing()
-        val answer = asked { site.get("rooms") }?.read<RoomList>() ?: return
+        val answer = asked { site.get("rooms?last=1") }?.read<RoomList>() ?: return
         rooms.update { was ->
             // A room that went from the list and still holds words of ours: they are not lost out of sight.
             val held = queue.waiting.value.map { it.room }.toSet() - answer.rooms.map { it.id }.toSet()
@@ -121,10 +121,10 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
 
     private suspend fun pulse() {
         val stood = standing()
-        val now = asked { site.get("rooms/pulse") }?.read<List<Pulse>>()?.associateBy { it.id } ?: return
+        val now = asked { site.get("rooms/pulse?last=1") }?.read<List<Pulse>>()?.associateBy { it.id } ?: return
         // A room the phone does not know, or one that is gone: the whole list.
         if (now.keys != rooms.value.rooms.filter { !it.archived }.map { it.id }.toSet()) return refresh()
-        rooms.update { was -> was.copy(rooms = was.rooms.map { r -> now[r.id]?.let { r.copy(seq = it.seq, unread = it.unread, calls = it.calls, lastAt = it.lastAt) } ?: r }) }
+        rooms.update { was -> was.copy(rooms = was.rooms.map { r -> now[r.id]?.let { r.copy(seq = it.seq, unread = it.unread, calls = it.calls, lastAt = it.lastAt, last = it.last) } ?: r }) }
         folder.save(LIST) { rooms.value }
         heard(rooms.value.rooms, stood)
         for (room in shown.value.keys.map { it.first }.toSet()) if (shown.value.any { (at, column) -> at.first == room && (!column.fresh || (now[room]?.seq ?: 0) > column.seq) }) follow(room)

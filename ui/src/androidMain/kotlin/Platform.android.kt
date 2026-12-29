@@ -15,7 +15,6 @@ import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
@@ -43,8 +42,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path
-
-@Composable actual fun PhoneBack(enabled: Boolean, back: () -> Unit) = BackHandler(enabled, back)
 
 @Composable actual fun PhoneBar(dark: Boolean, pageDark: Boolean) {
     val activity = LocalActivity.current as? ComponentActivity ?: return
@@ -107,5 +104,12 @@ private fun smaller(it: ImageDecoder, width: Int, height: Int, most: Int) {
 }
 
 actual fun drawn(path: String, most: Int): ImageBitmap? = runCatching {
-    ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(path))) { it, about, _ -> smaller(it, about.size.width, about.size.height, most) }.asImageBitmap()
+    val head = File(path).inputStream().use { it.readNBytes(600) }
+    if (isDrawing(head)) File(path).inputStream().use { com.caverock.androidsvg.SVG.getFromInputStream(it) }.run {
+        // Without a size of its own a drawing has only the shape of its field.
+        if (documentViewBox == null) setDocumentViewBox(0f, 0f, documentWidth, documentHeight)
+        val box = documentViewBox; val by = most / maxOf(box.width(), box.height()); documentWidth = box.width() * by; documentHeight = box.height() * by
+        Bitmap.createBitmap(documentWidth.toInt().coerceAtLeast(1), documentHeight.toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888).also { renderToCanvas(android.graphics.Canvas(it)) }.asImageBitmap()
+    // A small one is looked into (its corners): that needs memory a program can read.
+    } else ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(path))) { it, about, _ -> if (most <= 300) it.allocator = ImageDecoder.ALLOCATOR_SOFTWARE; smaller(it, about.size.width, about.size.height, most) }.asImageBitmap()
 }.getOrNull()

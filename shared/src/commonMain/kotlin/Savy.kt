@@ -92,7 +92,7 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     /** Who I am there and what there is, and that the app is in use: the session lives on from that (the CRM moves it once a day). */
     internal suspend fun ask() {
         try {
-            site.get("app/me").read<About>()?.let { about -> company.update { it.copy(about = about) } }
+            site.get("app/me").read<About>()?.let { about -> oneFace.withLock { faceless.clear() }; company.update { it.copy(about = about, name = about.site.name.ifEmpty { it.name }, logo = if (about.site.name.isEmpty()) it.logo else about.site.logo) } }
             val today = Clock.System.now().epochSeconds / 86_400
             ring()
             if (files.load<Long>(RENEWED) != today && site.post("app/renew").ok) { files.save(RENEWED) { today }; tidy() }
@@ -161,6 +161,7 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     /** Once a day: the pictures of the newest messages stay, copies made for other apps go. */
     private fun tidy() {
         files.inside("opened").clear()
+        val faces = files.inside("faces"); if (faces.names().size > 500) faces.clear()
         val pictures = files.inside("pictures"); pictures.names().sortedByDescending { it.toIntOrNull() ?: 0 }.drop(300).forEach(pictures::drop)
     }
 
@@ -171,6 +172,21 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
         return loading.withLock { if (SystemFileSystem.exists(at) || had(file, at, PICTURE)) at else null }
     }
 
+    private val oneFace = Mutex()
+    /** Asked for and not to be had: not again before the app is opened anew. */
+    private val faceless = HashSet<String>()
+
+    /** Somebody's photo, or the organization's own mark. null = it has none, or not now. */
+    suspend fun face(url: String): Path? {
+        if (!url.startsWith("${first.address}/")) return null
+        val at = Path(Path(files.at, "faces"), named(url))
+        if (SystemFileSystem.exists(at)) return at
+        return oneFace.withLock { if (SystemFileSystem.exists(at)) at else if (url in faceless) null else if (had(file = url, at, FACE)) at else { faceless += url; null } }
+    }
+
+    /** The organization's mark, if the phone has it already. */
+    internal val mark: Path? get() = company.value.logo.takeIf { it.isNotEmpty() }?.let { Path(Path(files.at, "faces"), named(it)) }?.takeIf { SystemFileSystem.exists(it) }
+
     /** Into the app the person has for such files; false = it could not be had, or nothing shows it. */
     suspend fun open(file: FileOf): Boolean {
         val name = file.name.map { if (it == '/' || it == '\\' || it < ' ') '_' else it }.joinToString("").trimStart('.').ifEmpty { "file" }
@@ -178,19 +194,23 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
         return (SystemFileSystem.exists(at) || had(file, at, FILE)) && phone.show(at, file.mime)
     }
 
-    private suspend fun had(file: FileOf, at: Path, most: Long) = try { site.download(file.url, at, most) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    private suspend fun had(file: FileOf, at: Path, most: Long) = had(file.url, at, most)
+    private suspend fun had(file: String, at: Path, most: Long) = try { site.download(file, at, most) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
 
     /** Nothing of it writes any more when this comes back. */
     internal suspend fun end() { chat.seen(false); scope.coroutineContext[Job]!!.cancelAndJoin(); site.client.close() }
-    private companion object { const val RENEWED = "renewed.json"; const val RINGS = "rings.json"; const val PICTURE = 15_000_000L; const val FILE = 200_000_000L }
+    private companion object { const val RENEWED = "renewed.json"; const val RINGS = "rings.json"; const val PICTURE = 15_000_000L; const val FILE = 200_000_000L; const val FACE = 3_000_000L }
 }
+
+/** The name of a file for what lies at an address: another address, another file. */
+internal fun named(url: String) = im.savy.app.account.sha256(url.encodeToByteArray()).take(16).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
 
 /** Where a sign-in stands. */
 sealed interface Signing {
     data object None : Signing
     /** The person is in the browser, or came back without an answer. */
-    data class Away(val name: String) : Signing
-    data class Trading(val name: String) : Signing
+    data class Away(val name: String, val mark: String = "") : Signing
+    data class Trading(val name: String, val mark: String = "") : Signing
     data object Declined : Signing
     /** [why] in the CRM's own words, '' = no answer. */
     data class Failed(val why: String) : Signing
@@ -200,7 +220,7 @@ sealed interface Signing {
 class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     @Serializable private data class Kept(val companies: List<Company> = emptyList(), val open: String = "", val asPhone: Boolean = false, val notNow: Long = 0)
     /** What went out to the browser: with the name, so that the company has one before it was asked. */
-    @Serializable private data class Away(val attempt: Attempt, val name: String)
+    @Serializable private data class Away(val attempt: Attempt, val name: String, val logo: String = "")
 
     private val scope = CoroutineScope(SupervisorJob() + on)
     private val one = Mutex()
@@ -279,6 +299,9 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     /** How a company looks in a notice: its name where there are more, and its main colour. null = it is not here any more. */
     fun lookOf(company: String): Pair<String, String>? = of(company)?.now?.value?.let { c -> (if (all.value.size > 1) c.name else "") to c.about.colours.let { if (it.mode == "dark") it.dark else it.light }["primary"].orEmpty() }
 
+    /** An organization's mark, if the phone has it already. */
+    fun markOf(company: String): Path? = of(company)?.mark
+
     /** A notice is on the screen, or was not needed there ([shown]): the CRM hears of it, and what it is about comes into the phone. */
     suspend fun arrived(company: String, notice: PushNotice, shown: Boolean) {
         val space = of(company) ?: return phone.bell.forget(company)
@@ -347,14 +370,21 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
 
     // ── a new company ──────────────────────────────────────────────────────
 
-    suspend fun look(address: String): Found { val site = Site(address); return try { lookAt(site) } finally { site.client.close() } }
+    /** What answers there, and its mark into the phone: the person sees whom they sign in to. */
+    suspend fun look(address: String): Found {
+        val site = Site(address)
+        return try { lookAt(site).also { found -> if (found is Found.Crm && found.hello.logo.isNotEmpty()) withTimeoutOrNull(3_000) { try { site.download(found.hello.logo, markAt(found.hello.logo), 3_000_000) } catch (e: CancellationException) { throw e } catch (_: Exception) { } } } } finally { site.client.close() }
+    }
+
+    /** Where the mark of a Savy lies that nobody has signed in to yet. */
+    private fun markAt(logo: String) = Path(Path(phone.files.at, "marks"), named(logo))
 
     /** Into the browser, to the CRM's own page. false = this CRM lets no app in, or the phone has no browser. */
     fun signIn(hello: Hello): Boolean {
         val attempt = attempt(hello.address)
         val page = pageOf(attempt, hello, phone.name) ?: return false
-        phone.vault.put(AWAY, lenient.encodeToString(Away.serializer(), Away(attempt, hello.name)))
-        going.value = Signing.Away(hello.name)
+        phone.vault.put(AWAY, lenient.encodeToString(Away.serializer(), Away(attempt, hello.name, hello.logo)))
+        going.value = Signing.Away(hello.name, markAt(hello.logo).toString())
         if (phone.browse(page)) return true
         calm(); return false
     }
@@ -374,7 +404,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     }
 
     private suspend fun finish(back: Back.Code, away: Away) = one.withLock {
-        going.value = Signing.Trading(away.name)
+        going.value = Signing.Trading(away.name, markAt(away.logo).toString())
         val site = Site(back.address)
         val got = try { traded(site, back.code, away.attempt) } finally { site.client.close() }
         if (got is SignedIn.No) { going.value = Signing.Failed(got.message); return@withLock }
@@ -386,7 +416,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         // What stands on the screen was another person's, and so would be an answer to it.
         if (old != null && old.now.value.about.person.id != person.id) phone.bell.forget(back.address)
         phone.vault.put(back.address, cookie)
-        val space = start(Company(back.address, away.name.ifEmpty { back.address.removePrefix("https://") }, about ?: (old?.now?.value?.about ?: About()).copy(person = person)), cookie)
+        val space = start(Company(back.address, away.name.ifEmpty { back.address.removePrefix("https://") }, about ?: (old?.now?.value?.about ?: About()).copy(person = person), away.logo), cookie)
         all.update { list -> if (old == null) list + space else list.map { if (it === old) space else it } }
         which.value = back.address; watch(space); keep(); calm()
         if (eyes.value) space.chat.seen(true)
