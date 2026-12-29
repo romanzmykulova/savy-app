@@ -5,6 +5,8 @@ from phone import *
 from other import Other, clean
 
 room = {}
+# The two keep one talk from round to round: what is counted is said in words of this round.
+now = f"{int(time.time()) % 100000}"
 reachable()
 
 
@@ -71,7 +73,10 @@ def _():
 @step("a tap leads into the room, the message is there, the notice is gone")
 def _():
     ended(); room["other"].say(room["direct"], "Tap this one"); assert rings("Tap this one") is not None; time.sleep(4)
-    shade(); picture("07-shade"); began = time.time(); tap(contains="Tap this one"); find(tag="write"); find(contains="Tap this one", seconds=10); took = time.time() - began; picture("08-landed")
+    shade(); picture("07-shade"); began = time.time(); tap(contains="Tap this one"); find(tag="write"); took = time.time() - began; time.sleep(2); picture("08-landed")
+    # Many new ones: the room opens where they begin, and ↓ leads to the end.
+    if not seen_on("Tap this one"): find(contains="Ring background 0"); tap(contains="To the newest"); time.sleep(3)
+    find(contains="Tap this one", seconds=10)
     assert not standing(), list(standing()); time.sleep(3)
     return f"{took:.1f} s, uiautomator's own time in it"
 
@@ -94,10 +99,10 @@ def _():
 def _():
     other = room["other"]; ended(); other.say(room["direct"], "Answer me here"); assert rings("Answer me here") is not None; time.sleep(2); shade()
     if not seen_on("Reply"): swipe(540, 500, 540, 900, 300)
-    picture("13-reply"); tap(contains="Reply"); time.sleep(1.5); shell("input text 'From%sthe%snotice'"); time.sleep(1); picture("14-written"); shell("input keyevent KEYCODE_ENTER"); time.sleep(1)
-    if not other.waits_for(room["direct"], "From the notice", 4):
+    picture("13-reply"); tap(contains="Reply"); time.sleep(1.5); shell(f"input text 'From%sthe%snotice%s{now}'"); time.sleep(1); picture("14-written"); shell("input keyevent KEYCODE_ENTER"); time.sleep(1)
+    if not other.waits_for(room["direct"], f"From the notice {now}", 4):
         n = next((n for n in nodes() if "send" in (n.get("content-desc", "") + n.get("resource-id", "")).lower()), None); assert n is not None, texts(); shell("input tap %d %d" % middle(n))
-    got = other.waits_for(room["direct"], "From the notice", 20); picture("15-answered"); unshade(); assert len(got) == 1, got
+    got = other.waits_for(room["direct"], f"From the notice {now}", 20); picture("15-answered"); unshade(); assert len(got) == 1, got
 
 
 @step("answers in the notice without a network; it goes once there is one, nobody opens the app")
@@ -106,13 +111,13 @@ def _():
     try:
         shade()
         if not seen_on("Reply"): swipe(540, 500, 540, 900, 300)
-        tap(contains="Reply"); time.sleep(1.5); shell("input text 'Written%swithout%sa%snet'"); time.sleep(1)
+        tap(contains="Reply"); time.sleep(1.5); shell(f"input text 'Written%swithout%sa%snet%s{now}'"); time.sleep(1)
         n = next((n for n in nodes() if "send" in (n.get("content-desc", "") + n.get("resource-id", "")).lower()), None)
         if n is not None: shell("input tap %d %d" % middle(n))
         else: shell("input keyevent KEYCODE_ENTER")
-        time.sleep(12); unshade(); assert not [m for m in other.read(room["direct"]) if m.get("md") == "Written without a net"]; shell(f"am kill {APP}")
+        time.sleep(12); unshade(); assert not [m for m in other.read(room["direct"]) if m.get("md") == f"Written without a net {now}"]; shell(f"am kill {APP}")
     finally: shell("cmd connectivity airplane-mode disable")
-    began = time.time(); got = other.waits_for(room["direct"], "Written without a net", 120); assert len(got) == 1, got; return f"{time.time() - began:.0f} s after the network came back"
+    began = time.time(); got = other.waits_for(room["direct"], f"Written without a net {now}", 120); assert len(got) == 1, got; return f"{time.time() - began:.0f} s after the network came back"
 
 
 @step("marks as read in the notice, and the web knows")
@@ -178,7 +183,7 @@ def _():
 
 @step("signed out: nothing rings and nothing stands")
 def _():
-    to_list(); home(); room["other"].say(room["direct"], "The last one"); assert rings("The last one") is not None; time.sleep(8); launch(); to_list(); tap(tag="companies"); tap(contains="Sign out"); tap(tag="sign-out"); find(tag="address"); time.sleep(3)
+    to_list(); home(); room["other"].say(room["direct"], "The last one"); assert rings("The last one") is not None; time.sleep(8); launch(); to_list(); tap(tag="companies"); tap(contains="Sign out"); find(contains="are lost"); shell("input tap %d %d" % middle([n for n in nodes() if n.get("text") == "Sign out"][-1])); find(tag="address"); time.sleep(3)
     assert not standing(), list(standing()); room["other"].say(room["direct"], "You are gone"); assert rings("You are gone", seconds=10) is None
     left = shell(f"find /data/data/{APP}/files/savy -type f").split(); assert not [f for f in left if "room" in f or "rings" in f or "/out/" in f], left; return str(left)
 

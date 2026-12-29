@@ -1,5 +1,5 @@
 name: Use the Android app
-# A push to `e2e` lets an emulator do what the file named in tools/e2e/which says. Pictures and verdict: branch `ci-android`.
+# A push to `e2e` lets an emulator do what the files named in tools/e2e/which say, one after another, each with the app and the browser as new. Pictures and verdict: branch `ci-android`.
 # Only a job that runs nothing of others may write.
 on: { push: { branches: [e2e] } }
 permissions: { contents: read }
@@ -27,8 +27,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: apk, path: /tmp/apk }
       - run: mkdir -p /tmp/said && set -o pipefail && tools/e2e/emulator.sh 2>&1 | tee /tmp/said/emulator.log
-      - run: python3 tools/e2e/$(cat tools/e2e/which) /tmp/apk/*.apk
-        env: { OUT: /tmp/said, CRM_DEMO_LINK: "${{ secrets.CRM_DEMO_LINK }}" }
+      - run: |
+          red=0
+          for what in $(cat tools/e2e/which); do
+            adb uninstall im.savy.app || true; adb shell pm clear com.android.chrome || true
+            mkdir -p /tmp/said/${what%.py}; OUT=/tmp/said/${what%.py} python3 tools/e2e/$what /tmp/apk/*.apk || red=1
+            { echo "== $what"; cat /tmp/said/${what%.py}/result.txt; } >> /tmp/said/result.txt
+          done; exit $red
+        env: { CRM_DEMO_LINK: "${{ secrets.CRM_DEMO_LINK }}" }
       - if: always()
         run: echo "commit $GITHUB_SHA ${{ job.status }}" >> /tmp/said/result.txt; tools/e2e/say.sh ci-android /tmp/said
         env: { TOKEN: "${{ github.token }}" }
