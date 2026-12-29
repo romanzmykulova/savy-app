@@ -118,7 +118,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     if (freshAfter < 0 && column.fresh) freshAfter = column.readTo
     val shown = remember(column.messages, unsent, freshAfter, me) { shown(column.messages, unsent.filter { it.room == room && it.root == root }, freshAfter, me) }
     val at = rememberLazyListState(); val below by remember { derivedStateOf { at.firstVisibleItemIndex > 2 } }
-    val newest = shown.firstOrNull()?.key; 
+    val newest = shown.firstOrNull()?.key
     // One's own message may be here before what others wrote just before it: only what the column has reached counts as seen.
     val lastId = column.messages.lastOrNull { it.seq <= column.seq }?.id ?: 0; val stuck by chat.queue.stuck.collectAsState()
     var placed by rememberSaveable { mutableStateOf(false) }
@@ -126,7 +126,29 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     // Does the person read the end? Only their own scrolling says so, never the messages that came meanwhile, however many.
     var follows by rememberSaveable { mutableStateOf(true) }
     val shownNow by rememberUpdatedState(shown)
-    LaunchedEffect(at) { snapshotFlow { at.isScrollInProgress to at.firstVisibleItemIndex }.collect { (moves, first) -> if (moves && placed) follows = first <= 1 } }
+    // The place of whoever reads further up, by its message: after the process ended the phone has the newest page alone, and a number in the list would mean another one.
+    var place by rememberSaveable { mutableIntStateOf(0) }; var into by rememberSaveable { mutableIntStateOf(0) }
+    var settled by remember { mutableStateOf(!placed || follows || place == 0) }
+    LaunchedEffect(at) { snapshotFlow { at.isScrollInProgress to at.firstVisibleItemIndex }.collect { (moves, first) -> if (moves && placed) { follows = first <= 1; settled = true } } }
+    LaunchedEffect(at) {
+        snapshotFlow { if (placed && settled && !follows) at.firstVisibleItemIndex to at.firstVisibleItemScrollOffset else null }.collect { here ->
+            val (first, offset) = here ?: return@collect; val now = shownNow
+            val line = (first until now.size).firstOrNull { now[it] is Shown.Said } ?: return@collect
+            place = (now[line] as Shown.Said).message.id; into = if (line == first) offset else 0
+        }
+    }
+    LaunchedEffect(column.fresh) {
+        fun loaded() = chat.columns.value[room to root]?.messages.orEmpty()
+        if (settled || !column.fresh && loaded().none { it.id == place }) return@LaunchedEffect
+        for (page in 1..20) {
+            val had = loaded(); if (settled || had.any { it.id == place }) break
+            chat.older(room, root); if (loaded().size == had.size) break
+        }
+        withFrameNanos {}; withFrameNanos {}
+        val line = shownNow.indexOfFirst { it is Shown.Said && it.message.id == place }
+        if (!settled && line >= 0) at.scrollToItem(line, into)
+        settled = true
+    }
     LaunchedEffect(column.fresh, freshAfter) {
         if (placed || !column.fresh) return@LaunchedEffect
         // The first new one may stand before what is loaded.
