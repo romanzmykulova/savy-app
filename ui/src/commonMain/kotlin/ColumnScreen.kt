@@ -141,7 +141,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         val ai = about?.colleagues?.ids.orEmpty().mapNotNull { list.people[it]?.name }
         if (ai.isEmpty()) "" else column.messages.filter { !it.deleted && (root > 0 || it.root == 0) }.flatMap { m -> m.reactions.filter { it.emoji == "👀" }.flatMap { it.names } }.filter { it in ai }.distinct().joinToString(", ")
     }
-    val shown = remember(column.messages, column.moreAfter, away, unsent, freshAfter, me, answers) { shown(if (away.isEmpty()) column.messages else column.messages.filter { it.id !in away }, if (column.moreAfter) emptyList() else unsent.filter { it.room == room && (it.root == root || root == 0 && it.also) }, freshAfter, me, if (column.moreAfter || answers.isEmpty()) "" else w.answering(answers)) }
+    val shown = remember(column.messages, column.moreAfter, away, unsent, freshAfter, me, answers) { shown(if (away.isEmpty()) column.messages else column.messages.filter { it.id !in away }, unsent.filter { it.room == room && (it.root == root || root == 0 && it.also) }, freshAfter, me, if (column.moreAfter || answers.isEmpty()) "" else w.answering(answers)) }
     val at = rememberLazyListState()
     // The newest row is out of sight: nothing counts as read, and an arrow leads there. The arrow waits a moment, for a new message is on its way into sight.
     val below by remember { derivedStateOf { at.firstVisibleItemIndex > 0 } }; var arrow by remember { mutableStateOf(false) }
@@ -153,11 +153,11 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
 
     // Does the person read the end? Only their own scrolling says so, never the messages that came meanwhile, however many.
     var follows by rememberSaveable { mutableStateOf(true) }
-    val shownNow by rememberUpdatedState(shown)
+    val shownNow by rememberUpdatedState(shown); val window by rememberUpdatedState(column.moreAfter)
     // The place of whoever reads further up, by its message: after the process ended the phone has the newest page alone, and a number in the list would mean another one.
     var place by rememberSaveable { mutableIntStateOf(0) }; var into by rememberSaveable { mutableIntStateOf(0) }
     var settled by remember { mutableStateOf(!placed || follows || place == 0) }
-    LaunchedEffect(at) { snapshotFlow { at.isScrollInProgress to at.firstVisibleItemIndex }.collect { (moves, first) -> if (moves && placed) follows = first <= 1 } }
+    LaunchedEffect(at) { snapshotFlow { at.isScrollInProgress to at.firstVisibleItemIndex }.collect { (moves, first) -> if (moves && placed) follows = first <= 1 && !window } }
     // A finger on the list, ↓ or a message sent: from then on nothing leads back to the old place.
     var touched by remember { mutableStateOf(false) }
     LaunchedEffect(at) { at.interactionSource.interactions.collect { if (it is DragInteraction.Start) { settled = true; touched = true } } }
@@ -218,20 +218,22 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     val near by remember { derivedStateOf { at.firstVisibleItemIndex <= 4 } }
     LaunchedEffect(near, column.moreAfter, column.messages.lastOrNull()?.id, offline) { if (near && column.moreAfter && placed) chat.newer(room) }
     // Led here to one message: it comes into the upper part of the screen and is lit for a moment.
-    var lit by remember { mutableIntStateOf(0) }; val find by rememberUpdatedState(found)
+    var lit by remember { mutableIntStateOf(0) }; val find by rememberUpdatedState(found); val lead by rememberUpdatedState(go)
     LaunchedEffect(seek, on, placed, column.fresh, offline) {
         if (seek == 0 || !on || !placed || !column.fresh) return@LaunchedEffect
         settled = true; touched = true; follows = false
         val there = chat.reach(room, root, seek); withFrameNanos {}; withFrameNanos {}
         val line = shownNow.indexOfFirst { it is Shown.Said && it.message.id == seek }
-        if (!there || line < 0) { find(); say.say(w.notHere); return@LaunchedEffect }
+        if (there > 0) { val to = seek; find(); lead(room, there, to); return@LaunchedEffect }
+        if (there < 0 && chat.offline.value) return@LaunchedEffect
+        if (there < 0 || line < 0) { find(); say.say(w.notHere); return@LaunchedEffect }
         at.scrollToItem(line, -at.layoutInfo.viewportSize.height / 2); lit = seek; follows = at.firstVisibleItemIndex == 0 && !chat.columns.value[room to root].let { it?.moreAfter == true }; find()
     }
     LaunchedEffect(lit) { if (lit > 0) { delay(1_800); lit = 0 } }
-    LaunchedEffect(room, column.fresh) { if (column.fresh) chat.doors.callable(room) }
+    LaunchedEffect(room, column.fresh) { chat.doors.callable(room) }
 
     val where = "$room/$root"
-    var asked by remember { mutableStateOf<Message?>(null) }; val open by rememberUpdatedState(thread); val lead by rememberUpdatedState(go); val said by rememberUpdatedState(column.messages); val jobs = remember { mutableStateMapOf<Int, Boolean>() }
+    var asked by remember { mutableStateOf<Message?>(null) }; val open by rememberUpdatedState(thread); val said by rememberUpdatedState(column.messages); val jobs = remember { mutableStateMapOf<Int, Boolean>() }
     val told = remember(space, list.people, me, about?.can, about?.inside, root) { Talk(space, list.people, me, about, root, if (root == 0) ({ open(it) }) else null, { asked = it }, { r, t, m -> lead(r, t, m) }, jobs) { said } }
     asked?.let { m -> Asked(told, column.messages.firstOrNull { it.id == m.id } ?: m, list.me.page, edit = { one ->
         val (text, was) = forBox(one.md, chat.doors.calls.value[room].orEmpty()); space.edits.update { it + (where to Space.Editing(one, text, was)) }
@@ -269,6 +271,8 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
             }
             if (arrow) SmallFloatingActionButton({ follows = true; settled = true; scope.launch { chat.toEnd(room); withFrameNanos {}; at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Sign(Signs.down) }
         }
+        // A reply that was refused stands in its thread alone: here is the way there.
+        if (root == 0) unsent.firstOrNull { it.room == room && it.root > 0 && !it.also && it.refused.isNotEmpty() }?.let { lost -> Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { thread(lost.root) }) { Line(w.replyLost, Signs.reply) } }
         if (about != null && about.can.write && !about.inside) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) { Text(w.notInside, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium); TextButton({ scope.launch { chat.doors.join(room) } }, Modifier.testTag("join")) { Text(w.join) } }
         if (about?.can?.write == false) Text(if (about.archived && about.last != null || room in guests) w.isArchived else words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Composer(space, room, root, tight) { text, files, also ->

@@ -83,6 +83,9 @@ class QueueTest {
         assertEquals(listOf(950, 951, 1000, 1001), chat.columns.value.getValue(1 to 0).messages.map { it.id }, asked.toString())
     }
 
+    /** What 0.5.0 kept has no reactions and no word of what may be changed: it is shown, and asked for anew. */
+    @Test fun anOlderVersionsFile() { assertEquals(0, im.savy.app.net.lenient.decodeFromString(Kept.serializer(), """{"messages":[{"id":1}],"seq":9}""").since); assertEquals(9, Kept(seq = 9, with = Kept.FIELDS).since) }
+
     @Test fun newerWordsWin() {
         val old = listOf(Message(1, seq = 5, md = "edited"), Message(3, seq = 3)); val page = listOf(Message(1, seq = 2, md = "first"), Message(2, seq = 4))
         assertEquals(listOf("edited", "", ""), merged(old, page).map { it.md }); assertEquals(listOf(1, 2, 3), merged(old, page).map { it.id })

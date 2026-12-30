@@ -40,22 +40,21 @@ class Acts(private val site: Site, private val scope: CoroutineScope, private va
 
     /** In the order they were pressed: a quick second press takes back what the first one put there. */
     private val inTurn = Mutex()
-    private val pressed = HashMap<Int, Int>()
+    /** How many are on their way, by message. */
+    private val pressed = MutableStateFlow<Map<Int, Int>>(emptyMap())
 
     fun react(m: Message, emoji: String, on: Boolean) {
-        val was = m.reactions
         chat.change(m.room, m.id) { it.copy(reactions = with(it.reactions, emoji, on)) }
+        pressed.update { it + (m.id to (it[m.id] ?: 0) + 1) }
         scope.launch {
-            inTurn.withLock {
-                pressed[m.id] = (pressed[m.id] ?: 0) + 1
-            }
             inTurn.withLock {
                 val body: JsonElement = buildJsonObject { put("emoji", emoji) }
                 val answer = done { if (on) site.post("room_messages/${m.id}/reactions", body) else site.delete("room_messages/${m.id}/reactions", body) }
-                val left = (pressed[m.id] ?: 1) - 1; if (left > 0) pressed[m.id] = left else pressed.remove(m.id)
-                val now = if (answer == null) was else answer.read<List<Reaction>>()
+                pressed.update { all -> ((all[m.id] ?: 1) - 1).let { if (it > 0) all + (m.id to it) else all - m.id } }
+                val now = answer?.read<List<Reaction>>()
+                if (answer == null) chat.change(m.room, m.id) { it.copy(reactions = with(it.reactions, emoji, !on)) }
                 // Pressed again meanwhile: the last answer counts.
-                if (left == 0 && now != null) chat.change(m.room, m.id) { it.copy(reactions = now) }
+                else if (now != null && m.id !in pressed.value) chat.change(m.room, m.id) { it.copy(reactions = now) }
             }
         }
     }
@@ -104,11 +103,11 @@ class Acts(private val site: Site, private val scope: CoroutineScope, private va
     }
     @Serializable private data class Keeps(val saved: Saved? = null)
 
-    fun pin(m: Message, on: Boolean, then: () -> Unit = {}) {
+    fun pin(m: Message, on: Boolean, no: () -> Unit = {}, then: () -> Unit = {}) {
         chat.change(m.room, m.id) { it.copy(pinned = if (on) Pinned(chat.list.value.me.id) else null) }
         scope.launch {
             val answer = done { site.put("room_messages/${m.id}/pin?md=1", buildJsonObject { put("pinned", on) }) }; val now = answer?.read<Message>()
-            if (now == null) { chat.change(m.room, m.id) { it.copy(pinned = m.pinned) }; return@launch }
+            if (now == null) { chat.change(m.room, m.id) { it.copy(pinned = m.pinned) }; no(); return@launch }
             chat.took(m.room, listOf(now), answer.people()); chat.follow(m.room); then()
         }
     }

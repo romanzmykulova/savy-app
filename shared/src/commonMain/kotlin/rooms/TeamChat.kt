@@ -176,14 +176,14 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         val kept = folder.load<Kept>(file(room, root))
         // Of a thread never opened here the room still knows the first message.
         val first = if (kept == null && root > 0) shown.value[room to 0]?.messages.orEmpty().filter { it.id == root } else emptyList()
-        shown.update { it + ((room to root) to Column(room, root, kept?.messages ?: first, kept?.moreBefore ?: false, kept?.readTo ?: 0, kept?.seq ?: 0)) }
+        shown.update { it + ((room to root) to Column(room, root, kept?.messages ?: first, kept?.moreBefore ?: false, kept?.readTo ?: 0, kept?.since ?: 0)) }
         scope.launch { follow(room) }
     }
 
     /** A notice came: what it is about is brought into the phone's files, so that a tap finds it there. Nothing is marked as read. */
     suspend fun bring(room: Int, root: Int) {
         val at = room to root; val was = shown.value[at] != null
-        if (!was) { val kept = folder.load<Kept>(file(room, root)); shown.update { if (it[at] != null) it else it + (at to Column(room, root, kept?.messages.orEmpty(), kept?.moreBefore ?: false, kept?.readTo ?: 0, kept?.seq ?: 0)) } }
+        if (!was) { val kept = folder.load<Kept>(file(room, root)); shown.update { if (it[at] != null) it else it + (at to Column(room, root, kept?.messages.orEmpty(), kept?.moreBefore ?: false, kept?.readTo ?: 0, kept?.since ?: 0)) } }
         try { follow(room); pulse() } finally { if (!was && at !in wanted) shown.update { it - at } }
     }
 
@@ -211,25 +211,26 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     /** A page may be older than what came meanwhile: a message just sent stays. */
     private fun newer(page: List<Message>, was: Column, seq: Long) = merged(page, was.messages.filter { it.seq > seq && it.id > (page.lastOrNull()?.id ?: 0) })
 
-    /** Brings a message into the open column. In a room the page around it takes the place of what stood there. false = it is not to be had. */
-    suspend fun reach(room: Int, root: Int, message: Int): Boolean {
+    /** Brings a message into the open column. In a room the page around it takes the place of what stood there. 0 = it is there, more = it stands in this thread only, -1 = it is not to be had. */
+    suspend fun reach(room: Int, root: Int, message: Int): Int {
         val at = room to root
-        if (shown.value[at]?.messages.orEmpty().any { it.id == message }) return true
+        if (shown.value[at]?.messages.orEmpty().any { it.id == message }) return 0
         if (root > 0) {
             repeat(40) {
-                val had = shown.value[at] ?: return false
-                if (!had.moreBefore || (had.messages.firstOrNull { it.id != root }?.id ?: 0) < message) return had.messages.any { it.id == message }
-                older(room, root); val now = shown.value[at] ?: return false
-                if (now.messages.any { it.id == message }) return true
-                if (now.messages.size == had.messages.size) return false
+                val had = shown.value[at] ?: return -1
+                if (!had.moreBefore || (had.messages.firstOrNull { it.id != root }?.id ?: 0) < message) return -1
+                older(room, root); val now = shown.value[at] ?: return -1
+                if (now.messages.any { it.id == message }) return 0
+                if (now.messages.size == had.messages.size) return -1
             }
-            return false
+            return -1
         }
         return busy.withLock {
-            val page = asked { site.get("rooms/$room/messages?md=1&limit=$PAGE&around=$message") }?.read<Page>() ?: return@withLock false
-            if (page.messages.none { it.id == message }) return@withLock false
+            val page = asked { site.get("rooms/$room/messages?md=1&limit=$PAGE&around=$message") }?.read<Page>() ?: return@withLock -1
+            if (page.root > 0) return@withLock page.root
+            if (page.messages.none { it.id == message }) return@withLock -1
             put(at) { it.copy(messages = page.messages, moreBefore = page.moreBefore, moreAfter = page.moreAfter, readTo = maxOf(it.readTo, page.readTo), seq = page.seq, fresh = true) }
-            names(page.people); true
+            names(page.people); 0
         }
     }
 
@@ -288,7 +289,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
 
     private fun kept(at: Pair<Int, Int>, now: Column): Kept {
         val last = now.messages.takeLast(PAGE)
-        return Kept(if (at.second > 0) now.messages.filter { it.id == at.second } + last.filter { it.id != at.second } else last, now.moreBefore || last.size < now.messages.size, now.readTo, now.seq)
+        return Kept(if (at.second > 0) now.messages.filter { it.id == at.second } + last.filter { it.id != at.second } else last, now.moreBefore || last.size < now.messages.size, now.readTo, now.seq, Kept.FIELDS)
     }
 
     internal fun names(people: Map<Int, Person>) { if (people.isNotEmpty()) rooms.update { it.copy(people = it.people + people) } }

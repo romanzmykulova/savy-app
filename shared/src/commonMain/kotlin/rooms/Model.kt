@@ -174,8 +174,12 @@ data class Column(
     val muted: Boolean = false, val memory: Memory? = null,
 )
 
-/** What a phone keeps of a column. */
-@Serializable data class Kept(val messages: List<Message> = emptyList(), val moreBefore: Boolean = false, val readTo: Int = 0, val seq: Long = 0)
+/** What a phone keeps of a column. [with] = which fields of a message this version of the app knew: what an older one kept is shown, and asked for anew. */
+@Serializable data class Kept(val messages: List<Message> = emptyList(), val moreBefore: Boolean = false, val readTo: Int = 0, val seq: Long = 0, val with: Int = 0) {
+    val since get() = if (with == FIELDS) seq else 0
+    /** Raised with every new field of [Message]. */
+    companion object { const val FIELDS = 1 }
+}
 
 /** Newer words win, whichever way they came: a page asked earlier may arrive after a change. */
 fun merged(old: List<Message>, new: List<Message>): List<Message> {

@@ -80,6 +80,7 @@ import im.savy.app.rooms.Routines
 import im.savy.app.ui.LocalWords
 import im.savy.app.words.bare
 import im.savy.app.words.read
+import im.savy.app.words.said
 import im.savy.app.words.sentence
 import io.ktor.websocket.close
 import kotlinx.coroutines.cancel
@@ -129,8 +130,10 @@ fun AboutScreen(space: Space, id: Int, back: () -> Unit, lead: (Int, Int, Int) -
     LaunchedEffect(turn) { if (room?.direct == false) doors.routines(id)?.let { routines = it } }
     if (room == null) { Page({ Bar("", back = back) }) { Middle(words.loading) }; return }
     val can = room.can; val may = can.change && !room.archived && !room.direct
+    // The page may be gone by then: only one that is still there leads on.
+    var over by remember { mutableIntStateOf(0) }; LaunchedEffect(over) { if (over > 0) { val to = over; over = 0; lead(to, 0, 0) } }
     fun change(body: JsonObject, said: String = "") = scope.launch { if (doors.change(id, body) { sure = it to body } != null) { say.say(said); turn++ } }
-    fun add(people: List<Int>) = scope.launch { doors.add(id, people)?.let { now -> if (now.id != id) { lead(now.id, 0, 0); say.say(w.wider) } else turn++ } }
+    fun add(people: List<Int>) = chat.scoped { doors.add(id, people)?.let { now -> if (now.id != id) { over = now.id; say.say(w.wider) } else turn++ } }
     Page({ Bar(room.title, words.people(room.people), back, start = { Box(Modifier.padding(end = 11.dp)) { RoomFace(room, list.people, 38.dp) } }) }) {
         LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("about"), contentPadding = PaddingValues(top = 8.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)) {
             if (!room.direct) {
@@ -170,7 +173,7 @@ fun AboutScreen(space: Space, id: Int, back: () -> Unit, lead: (Int, Int, Int) -
             item("foot") {
                 Column(Modifier.padding(top = 12.dp)) {
                     HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    if (room.direct && can.write) Fact(Signs.edit, w.nameTitle, "") { asks = "new" }
+                    if (room.direct && can.write && inside != null) Fact(Signs.edit, w.nameTitle, "") { asks = "new" }
                     if (can.leave) Fact(Signs.leave, w.leave, "", Modifier.testTag("leave"), MaterialTheme.colorScheme.error) { chat.acts.leave(id); say.say(w.left(room.title), w.undo) { chat.acts.stay(id) }; home() }
                     if (may) Fact(Signs.archive, w.toArchive, "", Modifier.testTag("archive")) { scope.launch { if (doors.archive(id, true)) { say.say(w.archived, w.undo) { chat.scoped { doors.archive(id, false) } }; home() } } }
                     if (can.change && room.archived) Fact(Signs.archive, w.restore, "", Modifier.testTag("restore")) { scope.launch { if (doors.archive(id, false)) turn++ } }

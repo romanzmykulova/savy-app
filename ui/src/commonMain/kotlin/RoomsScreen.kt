@@ -99,7 +99,7 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { keyboard?.hide() }
     val unsent by space.chat.queue.waiting.collectAsState()
-    val away by space.chat.acts.awayRooms.collectAsState()
+    val away by space.chat.acts.awayRooms.collectAsState(); val edits by space.edits.collectAsState()
     var q by rememberSaveable { mutableStateOf("") }; var filter by rememberSaveable { mutableStateOf("") }; val threads by space.chat.doors.threads.collectAsState(); val seen by savy.isSeen.collectAsState()
     val rooms = remember(list, unsent, away) { list.rooms.filter { r -> (!r.archived || unsent.any { it.room == r.id }) && r.id !in away }.sortedByDescending { it.lastAt.orEmpty() } }
     val new = rooms.count { it.unread && !it.muted || it.calls > 0 }; val mine = rooms.count { it.calls > 0 }
@@ -162,7 +162,7 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
                         return@LazyColumn
                     }
                     if (q.isNotBlank() && shown.isNotEmpty()) item("h1") { Heading(w.rooms) }
-                    items(shown, { it.id }) { r -> RoomRow(r, list.people, company.about.person.id, Modifier.animateItem()) { room(r.id) } }
+                    items(shown, { it.id }) { r -> RoomRow(r, list.people, company.about.person.id, Modifier.animateItem(), !space.drafts["${r.id}/0"].isNullOrBlank() || edits.keys.any { it.startsWith("${r.id}/") }) { room(r.id) } }
                     if (q.isNotBlank()) {
                         val open = finds?.open.orEmpty(); val talks = rooms.filter { it.direct && it.people == 2 }.flatMap { it.faces }.toSet()
                         val people = (finds?.found.orEmpty().filter { it !in talks }.take(20) + finds?.colleagues.orEmpty().filter { it !in talks }).filter { it != list.me.id }.distinct(); val found = hits?.hits.orEmpty()
@@ -224,7 +224,7 @@ private fun HitRow(h: Hit, q: String, people: Map<Int, Person>, open: () -> Unit
 }
 
 @Composable
-private fun RoomRow(r: Room, people: Map<Int, Person>, me: Int, modifier: Modifier, open: () -> Unit) {
+private fun RoomRow(r: Room, people: Map<Int, Person>, me: Int, modifier: Modifier, draft: Boolean = false, open: () -> Unit) {
     val words = LocalWords.current; val colours = MaterialTheme.colorScheme; val new = r.unread && !r.muted || r.calls > 0
     Row(modifier.fillMaxWidth().clickable(onClick = open).heightIn(min = 72.dp).padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         RoomFace(r, people, 50.dp)
@@ -232,6 +232,7 @@ private fun RoomRow(r: Room, people: Map<Int, Person>, me: Int, modifier: Modifi
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(r.title, Modifier.weight(1f, false), style = MaterialTheme.typography.titleMedium, fontWeight = if (new) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (draft) Box(Modifier.padding(start = 6.dp).semantics { contentDescription = words.rooms.draft }) { Sign(Signs.edit, 15.dp, colours.onPrimaryContainer) }
                 if (r.muted) Box(Modifier.padding(start = 6.dp).semantics { contentDescription = words.muted }) { Sign(Signs.silent, 15.dp, colours.onSurfaceVariant) }
                 }
                 r.lastAt?.let { Text(short(it, words), style = MaterialTheme.typography.bodySmall, color = if (new) colours.onPrimaryContainer else colours.onSurfaceVariant, maxLines = 1) }

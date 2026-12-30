@@ -16,11 +16,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.intl.Locale
 import im.savy.app.Savy
@@ -56,7 +59,7 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
     val now = Place(open, path); val at = remember { SeekableTransitionState(now) }
     // Left: what was remembered of a page goes once it is off the screen, and only if the person is not on it or over it again. The lists stay as they were.
     val known = remember { mutableSetOf<Place>() }; val drawnNow = remember { mutableStateListOf<Place>() }
-    fun back() { path = path.substringBeforeLast('\n', "") }
+    fun back() { seek = 0; path = path.substringBeforeLast('\n', "") }
     LaunchedEffect(drawnNow.toList(), now) {
         known += drawnNow
         known.filter { it.path.isNotEmpty() && it !in drawnNow && !(it.company == now.company && "${now.path}\n".startsWith("${it.path}\n")) }.forEach { places.removeState("${it.company} ${it.path}"); known -= it }
@@ -76,11 +79,19 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
     SavyTheme(company?.about?.colours ?: Colours(), asPhone) {
         val said = wordsOf(Locale.current.language)
         CompositionLocalProvider(LocalWords provides said) {
-            val toasts = remember { Toasts() }
+            val toasts = remember { Toasts() }; val which by rememberUpdatedState(open)
             // Whatever the CRM refused is said, wherever the person is by now.
-            LaunchedEffect(space) { space?.chat?.acts?.refused?.collect { toasts.say(it.ifEmpty { said.noAnswerNow }) } }
+            for (one in spaces) LaunchedEffect(one) { one.chat.acts.refused.collect { why -> toasts.say((if (one === spaces.firstOrNull { it.now.value.address == which }) "" else one.now.value.name + ": ") + why.ifEmpty { said.noAnswerNow }) } }
+            // What can be undone belongs to its organization, and only while the app is before one's eyes: left, it is done.
+            val seen by savy.isSeen.collectAsState(); LaunchedEffect(open, seen) { toasts.now = null }
+            // An address of a message of this organization opens here, any other in the browser.
+            val browser = LocalUriHandler.current; val led by rememberUpdatedState<(Int, Int, Int) -> Unit> { r, t, m -> lead(r, t, m) }
+            val links = remember(browser, space) { object : UriHandler { override fun openUri(uri: String) {
+                val page = space?.chat?.list?.value?.me?.page.orEmpty(); val asks = uri.substringAfter('?', "").substringBefore('#').split('&').associate { it.substringBefore('=') to (it.substringAfter('=', "").toIntOrNull() ?: 0) }
+                if (page.isNotEmpty() && uri.substringBefore('?') == page.substringBefore('?') && (asks["room"] ?: 0) > 0) led(asks["room"]!!, asks["thread"] ?: 0, asks["message"] ?: 0) else browser.openUri(uri)
+            } } }
             Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                CompositionLocalProvider(LocalToasts provides toasts) { Slides(at, now, ::back) { drawn ->
+                CompositionLocalProvider(LocalToasts provides toasts, LocalUriHandler provides links) { Slides(at, now, ::back) { drawn ->
                     // The page that slides out is drawn as it was, not as what comes.
                     val there = spaces.firstOrNull { it.now.value.address == drawn.company }; val its = there?.now?.collectAsState()?.value
                     val place = drawn.path.substringAfterLast('\n').split('/')

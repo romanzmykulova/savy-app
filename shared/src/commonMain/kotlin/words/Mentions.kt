@@ -47,8 +47,8 @@ fun forBox(text: String, rows: List<Callable>): Pair<String, List<Callable>> {
     return token.replace(text) { of(it)?.said(all) ?: it.value } to all
 }
 
-/** Letters without their marks, small: "Bořek" is found by "borek". */
-fun bare(text: String): String = buildString(text.length) { for (c in text.lowercase()) { val at = MARKED.indexOf(c); append(if (at >= 0) PLAIN[at] else c) } }
+/** Letters without their marks, small, one for one, so that a place in it is the same place in the text: "Bořek" is found by "borek". */
+fun bare(text: String): String = buildString(text.length) { for (sign in text) { val c = sign.lowercaseChar(); val at = MARKED.indexOf(c); append(if (at >= 0) PLAIN[at] else c) } }
 private const val MARKED = "áàâäãåąčćçďđéèêëěęíìîïľĺłňńñóòôöõőøřŕšśşťţúùûüůűýÿžźż"
 private const val PLAIN = "aaaaaaacccddeeeeeeiiiilllnnnooooooorrsssttuuuuuuyyzzz"
 
