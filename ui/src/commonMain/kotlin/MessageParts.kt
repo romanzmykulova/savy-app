@@ -114,10 +114,10 @@ private fun bubble(mine: Boolean, headed: Boolean, ends: Boolean): Shape {
     return if (mine) RoundedCornerShape(far, if (headed) far else near, if (ends) far else near, far) else RoundedCornerShape(if (headed) far else near, far, far, if (ends) far else near)
 }
 
-/** What a message needs to know of the column it stands in. [thread] null = this is a thread already; [go] leads to a room, a thread in it and a message of either. */
+/** What a message needs to know of the column it stands in. [thread] null = this is a thread already; [bare] = there is room for the words alone; [go] leads to a room, a thread in it and a message of either. */
 class Talk(
     val space: Space, val people: Map<Int, Person>, val me: Int, val room: Room?, val root: Int, val thread: ((Int) -> Unit)?, val ask: (Message) -> Unit,
-    val go: (Int, Int, Int) -> Unit, val opened: MutableMap<Int, Boolean>, val messages: () -> List<Message>,
+    val go: (Int, Int, Int) -> Unit, val opened: MutableMap<Int, Boolean>, val bare: Boolean, val messages: () -> List<Message>,
 ) {
     /** May one put a sign there. */
     val reacts = room?.can?.write == true && room.inside
@@ -161,7 +161,7 @@ fun Said(t: Talk, m: Message, headed: Boolean, ends: Boolean, lit: Boolean, note
                     Text(words.rooms.onlyYou, style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
                 }
             }
-            if (!m.deleted || replies > 0) Foot(t, m, mine, thread)
+            if (!t.bare && (!m.deleted || replies > 0)) Foot(t, m, mine, thread)
         }
     }
 }

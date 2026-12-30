@@ -232,9 +232,12 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     LaunchedEffect(lit) { if (lit > 0) { delay(1_800); lit = 0 } }
     LaunchedEffect(room, column.fresh) { chat.doors.callable(room) }
 
+    // Held sideways with the keyboard up there is room for the talk and the box alone.
+    val density = LocalDensity.current; val room4all = with(density) { (LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density)).toDp() }
+    val tight = room4all < 320.dp && WindowInsets.ime.getBottom(density) > 0
     val where = "$room/$root"
     var asked by remember { mutableStateOf<Message?>(null) }; val open by rememberUpdatedState(thread); val said by rememberUpdatedState(column.messages); val jobs = remember { mutableStateMapOf<Int, Boolean>() }
-    val told = remember(space, list.people, me, about?.can, about?.inside, root) { Talk(space, list.people, me, about, root, if (root == 0) ({ open(it) }) else null, { asked = it }, { r, t, m -> lead(r, t, m) }, jobs) { said } }
+    val told = remember(space, list.people, me, about?.can, about?.inside, root, tight) { Talk(space, list.people, me, about, root, if (root == 0) ({ open(it) }) else null, { asked = it }, { r, t, m -> lead(r, t, m) }, jobs, tight) { said } }
     asked?.let { m -> Asked(told, column.messages.firstOrNull { it.id == m.id } ?: m, list.me.page, edit = { one ->
         val (text, was) = forBox(one.md, chat.doors.calls.value[room].orEmpty()); space.edits.update { it + (where to Space.Editing(one, text, was)) }
     }, unread = { one ->
@@ -245,9 +248,6 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     val much = if (root > 0) column.messages.count { it.id != root && !it.deleted } >= 20 else freshAfter > 0 && column.messages.count { it.id > freshAfter && it.author != me && it.kind != "event" } >= 20
     var writer by remember { mutableStateOf<Writer?>(null) }; LaunchedEffect(much, column.fresh) { if (much && column.fresh) writer = chat.doors.writer() }
 
-    // Held sideways with the keyboard up there is room for the talk and the box alone.
-    val density = LocalDensity.current; val room4all = with(density) { (LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density)).toDp() }
-    val tight = room4all < 320.dp && WindowInsets.ime.getBottom(density) > 0
     val talk: @Composable ColumnScope.() -> Unit = {
         if (!tight) SignedOut(savy, space, company)
         if (offline && !tight) Line(words.offline, Signs.alone)

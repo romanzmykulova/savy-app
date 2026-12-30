@@ -97,12 +97,13 @@ def audit(screen):
     """What a screen reader would find: every control has words of its own or of its parts. Fingers want 48 dp."""
     found = [n for n in nodes() if n.get("package") == APP]; audited.append(screen)
     with open(f"{OUT}/talkback.txt", "a") as out: out.write(f"== {screen}: {texts(found)}\n")
+    edge = next((bounds(n)[1] for n in found if n.get("resource-id") in ("messages", "rooms")), 0)
     for n in found:
         if n.get("clickable") != "true" and n.get("checkable") != "true": continue
         said = [t for m in n.iter("node") for t in (m.get("text"), m.get("content-desc")) if t]
         a, b, c, d = bounds(n)
         # A row cut off by the edge shows nothing yet.
-        if not said and d - b <= 24: continue
+        if not said and (d - b <= 24 or edge and b < edge < d): continue
         if not said: unnamed.setdefault(screen, []).append(n.get("bounds"))
         elif min(c - a, d - b) < 126 and "scroll" not in n.get("class", "").lower(): small[said[0][:30]] = f"{round((c - a) / 2.625)}x{round((d - b) / 2.625)} dp"
 
