@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -46,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -145,9 +149,10 @@ fun TaskScreen(space: Space, room: Int, message: Int, back: () -> Unit) {
     val words = LocalWords.current; val w = words.rooms; val say = LocalToasts.current; val scope = rememberCoroutineScope(); val projects = foundProjects(space)
     var draft by remember { mutableStateOf<TaskDraft?>(null) }; var had by rememberSaveable { mutableStateOf(false) }; var title by rememberSaveable { mutableStateOf("") }; var body by rememberSaveable { mutableStateOf("") }; var project by rememberSaveable { mutableIntStateOf(0) }; var due by rememberSaveable { mutableStateOf("") }; var asks by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
     LaunchedEffect(message) { val got = space.chat.doors.draft(message); if (got == null) { if (!had) back(); return@LaunchedEffect }; draft = got; if (!had) { title = got.title; body = got.content; project = got.project; had = true } }
-    Page({ Bar(w.makeTask, back = back) }) {
+    val density = LocalDensity.current; val low = WindowInsets.ime.getBottom(density).let { it > 0 && with(density) { (LocalWindowInfo.current.containerSize.height - it).toDp() } < 320.dp }
+    Page({ Bar(w.makeTask, back = back) }, low) {
         if (!had) { Middle(words.loading); return@Page }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(20.dp), Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(14.dp)) {
             OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().testTag("task-title"), label = { Text(w.taskTitle) }, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences))
             OutlinedTextField(body, { body = it }, Modifier.fillMaxWidth(), label = { Text(w.taskWords) }, minLines = 3, maxLines = 9, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -198,6 +203,7 @@ fun NewScreen(space: Space, person: Int, back: () -> Unit, made: (Int) -> Unit) 
         }
     }
     Page({ Bar(w.newChat, back = back) }) {
+        val offline by chat.offline.collectAsState(); if (offline) Line(words.offline, Signs.alone)
         Column(Modifier.weight(1f).fillMaxWidth()) {
             if (any) FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(8.dp)) {
                 if (open) Chip(w.everybody) { open = false }; if (project > 0) Chip(projectName) { project = 0 }; people.forEach { id -> Chip(nameOf(id)) { people = people - id } }
