@@ -25,6 +25,8 @@ class AndroidBell(private val context: Context) : Bell {
     override fun forget(company: String) { UnifiedPush.unregister(context, company); Notices.forget(context, company) }
     override fun standing(company: String) = Notices.rooms(context, company)
     override fun clear(company: String, room: Int, root: Int) = Notices.clear(context, company, room, root)
+    override fun clear(company: String, chat: Int) = Notices.clear(context, company, chat)
+    override fun showsWork() = WorkNotice.on(context)
 }
 
 class SavyPushService : PushService() {
@@ -38,7 +40,13 @@ class SavyPushService : PushService() {
     override fun onMessage(message: PushMessage, instance: String) {
         val notice = if (message.decrypted) pushNotice(message.content.decodeToString()) else null
         if (notice == null) { Log.w(TAG, "a push that cannot be read, decrypted: ${message.decrypted}"); return }
-        val look = savy.lookOf(instance); val before = savy.isBefore(instance, notice)
+        val look = savy.lookOf(instance); val before = savy.isBefore(instance, notice) || savy.rang(instance, notice)
+        if (notice.data.kind == "work") {
+            if (look != null) { if (before && notice.data.state == "works") WorkNotice.clear(this, instance, notice.data.chat) else WorkNotice.show(this, instance, look, notice) }
+            later.launch { Notices.learn(applicationContext, notice.data) { url, into -> savy.face(instance, url, into) } }
+            return
+        }
+        if (notice.data.chat > 0) WorkNotice.over(this, instance, notice.data.chat)
         val shown = before || (look != null && Notices.show(this, instance, look, notice, mark = savy.markOf(instance)))
         later.launch { savy.arrived(instance, notice, shown); Notices.learn(applicationContext, notice.data) { url, into -> savy.face(instance, url, into) } }
     }

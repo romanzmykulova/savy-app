@@ -79,11 +79,13 @@ import im.savy.app.rooms.Message
 import im.savy.app.rooms.Unsent
 import im.savy.app.rooms.Writer
 import im.savy.app.ui.LocalWords
+import im.savy.app.voice.Calling
+import im.savy.app.voice.How
+import im.savy.app.voice.Spot
 import im.savy.app.words.forBox
 import im.savy.app.words.local
 import im.savy.app.words.read
 import im.savy.app.words.sentence
-import io.ktor.client.request.get
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -237,13 +239,19 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     val tight = room4all < 320.dp && WindowInsets.ime.getBottom(density) > 0
     val where = "$room/$root"
     var asked by remember { mutableStateOf<Message?>(null) }; val open by rememberUpdatedState(thread); val said by rememberUpdatedState(column.messages); val jobs = remember { mutableStateMapOf<Int, Boolean>() }
-    val told = remember(space, list.people, me, about?.can, about?.inside, root, tight) { Talk(space, list.people, me, about, root, if (root == 0) ({ open(it) }) else null, { asked = it }, { r, t, m -> lead(r, t, m) }, jobs, tight) { said } }
+    val mine by space.talks.inRooms.collectAsState(); val told = remember(space, list.people, me, about?.can, about?.inside, root, tight, mine[room]) { Talk(space, list.people, me, about, root, if (root == 0) ({ open(it) }) else null, { asked = it }, { r, t, m -> lead(r, t, m) }, jobs, tight, { m -> mine[room].orEmpty().filter { it.under == m && (root == 0 || !it.inRoom) } }, { page("talk/$room/$it") }, { page(it) }) { said } }
     asked?.let { m -> Asked(told, column.messages.firstOrNull { it.id == m.id } ?: m, list.me.page, edit = { one ->
         val (text, was) = forBox(one.md, chat.doors.calls.value[room].orEmpty()); space.edits.update { it + (where to Space.Editing(one, text, was)) }
     }, unread = { one ->
         val line = freshAfter; val was = chat.unreadFrom(room, root, one.id); freshAfter = chat.columns.value[room to root]?.readTo ?: (one.id - 1)
         say.say(w.unreadNow, w.undo) { chat.readAgain(room, root, was); freshAfter = line }
     }, task = { page("task/$room/${it.id}") }) { asked = null } }
+    // A talk begins under the first message of a thread, or at the newest of the room.
+    val call = LocalCall.current; val c = call?.state?.collectAsState()?.value ?: Calling(); val boot by space.talks.boot.collectAsState(); val spot = Spot(company.address, room, root); var whom by remember { mutableStateOf(false) }; var with by remember { mutableStateOf<How.About?>(null) }
+    val from = if (root > 0) root else column.messages.lastOrNull { it.kind == "text" && it.root == 0 && !it.deleted }?.id ?: 0
+    val dial = micAsk { may -> if (call != null) { val how = with; if (!may) call.refused(space.talks, spot, how) else if (how != null) { with = null; call.begin(space.talks, spot, how) } else call.mend() } }
+    LaunchedEffect(room, column.fresh, boot != null, seen) { if (column.fresh && boot != null && seen) space.talks.list(room) }
+    if (whom) Whom(space, room, column.messages.lastOrNull { it.byAi && !it.deleted }?.author ?: 0, { whom = false }) { whom = false; with = How.About(it.id, it.name, from); dial() }
     // A summary is offered where there is enough to sum up, and only when somebody can write it.
     val much = if (root > 0) column.messages.count { it.id != root && !it.deleted } >= 20 else freshAfter > 0 && column.messages.count { it.id > freshAfter && it.author != me && it.kind != "event" } >= 20
     var writer by remember { mutableStateOf<Writer?>(null) }; LaunchedEffect(much, column.fresh) { if (much && column.fresh) writer = chat.doors.writer() }
@@ -275,7 +283,9 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         if (root == 0) unsent.firstOrNull { it.room == room && it.root > 0 && !it.also && it.refused.isNotEmpty() }?.let { lost -> Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { thread(lost.root) }) { Line(w.replyLost, Signs.reply) } }
         if (about != null && about.can.write && !about.inside) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) { Text(w.notInside, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium); TextButton({ scope.launch { chat.doors.join(room) } }, Modifier.testTag("join")) { Text(w.join) } }
         if (about?.can?.write == false) Text(if (about.archived && about.last != null || room in guests) w.isArchived else words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Composer(space, room, root, tight) { text, files, also ->
+        else Composer(space, room, root, tight, voice = if (call == null || boot == null || about == null || about.direct || about.archived || from == 0 || LocalPhoning.current?.state?.collectAsState()?.value?.on == true) null else Voice(true, if (c.on) words.talk.toCall else words.talk.talk) { if (c.on) savy.toCall() else whom = true },
+            note = if (call != null && c.spot == spot && c.view.isNotEmpty()) ({ CallNote(call, c, allow = dial) }) else null) { text, files, also ->
+            if (c.spot == spot && !c.on) call?.calm()
             follows = true; settled = true; chat.send(room, root, text, files, also)
             if (column.moreAfter) scope.launch { chat.toEnd(room); withFrameNanos {}; at.scrollToItem(0) }
         }
@@ -284,6 +294,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         Bar(if (root > 0) words.thread else about?.title.orEmpty(), if (root > 0) about?.title.orEmpty() else about?.let { if (it.direct && it.people <= 2) "" else words.people(it.people) }.orEmpty(), back,
             titlePress = if (root == 0 && about != null && column.fresh) ({ page("about/$room") }) else null, titleSaid = w.about(about?.title.orEmpty()),
             end = {
+                if (root == 0) CallButton(space, about)
                 if (root == 0 && (about?.pins ?: 0) > 0) Pinned(about!!.pins, w.nPins(about.pins)) { page("pins/$room") }
                 if (root > 0 && (writer != null && much || column.memory != null)) Tap(Signs.spark, w.sumThread, Modifier.testTag("sum")) { page("sum/$room/$root/0") }
                 if (root > 0 && column.fresh) Tap(if (column.muted) Signs.silent else Signs.bell, if (column.muted) w.unmuteThread else w.muteThread, Modifier.testTag("mute")) { val to = !column.muted; scope.launch { if (chat.doors.muteThread(room, root, to)) say.say(if (to) w.threadMuted else w.threadUnmuted) } }
@@ -292,7 +303,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     }, tight, talk)
 }
 
-private fun dayOf(date: LocalDate, words: Words): String {
+fun dayOf(date: LocalDate, words: Words): String {
     val today = local(Clock.System.now().toString())!!.date
     return when (today.toEpochDays() - date.toEpochDays()) { 0L -> words.today; 1L -> words.yesterday; else -> words.date(date.day, date.month.ordinal + 1, date.year) }
 }
@@ -304,7 +315,7 @@ private fun Pinned(n: Int, said: String, press: () -> Unit) = Row(Modifier.clip(
 
 /** Somebody is at it. Drawn, not composed anew for each picture. */
 @Composable
-private fun Dots() {
+fun Dots() {
     val beat = rememberInfiniteTransition(); val at by beat.animateFloat(0f, 3f, infiniteRepeatable(tween(1_200, easing = LinearEasing))); val ink = MaterialTheme.colorScheme.primary
     Box(Modifier.size(26.dp, 10.dp).drawBehind { for (i in 0..2) drawCircle(ink, 3.dp.toPx(), Offset(4.dp.toPx() + i * 9.dp.toPx(), size.height / 2), alpha = if (at.toInt() == i) 1f else 0.35f) })
 }

@@ -4,9 +4,19 @@
     <string name="channel_messages">Messages</string>
     <string name="channel_mentions">Mentions</string>
     <string name="channel_ai">AI colleagues</string>
+    <string name="channel_work">Running work</string>
+    <string name="stop">Stop</string>
+    <string name="works">Works</string>
+    <string name="step_of">Step %1$d of %2$d</string>
+    <string name="not_stopped">⚠️ Not stopped. Open the app.</string>
     <string name="channel_other">Everything else</string>
     <string name="reply">Reply</string>
     <string name="mark_read">Mark as read</string>
     <string name="me">Me</string>
     <string name="not_sent">⚠️ Not sent. Open the app.</string>
+    <string name="channel_call">A call that runs</string>
+    <string name="call_runs">The call goes on</string>
+    <string name="channel_calls">Somebody calls</string>
+    <string name="channel_beside">A call beside another</string>
+    <string name="call_comes">Incoming call</string>
 </resources>

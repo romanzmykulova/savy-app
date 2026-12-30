@@ -35,7 +35,7 @@ data class Dictating(
 data class Spoken(val n: Long, val box: Box, val text: String)
 
 /** The one microphone of the phone, for dictating into any box of any organization: a new dictation ends the one before, whose last words still come into their own box. */
-class Speech(on: CoroutineDispatcher, private val mic: Microphone) {
+class Speech(on: CoroutineDispatcher, private val mic: Microphone, /** A call has the microphone. */ private val taken: () -> Boolean = { false }) {
     private val scope = CoroutineScope(SupervisorJob() + on.limitedParallelism(1))
     private val now = MutableStateFlow(Dictating())
     val state: StateFlow<Dictating> = now
@@ -86,6 +86,7 @@ class Speech(on: CoroutineDispatcher, private val mic: Microphone) {
     private var waiting: Job? = null
 
     fun start(site: Site, box: Box) { scope.launch {
+        if (taken()) { now.value = Dictating(box, note = "call"); return@launch }
         waiting?.cancel(); run?.dictation?.stop()
         val it = Run(site, box); run = it; now.value = Dictating(box, Stage.ASKING); it.dictation.start()
     } }

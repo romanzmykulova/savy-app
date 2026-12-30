@@ -3,9 +3,19 @@
     <string name="channel_messages">Zprávy</string>
     <string name="channel_mentions">Zmínky</string>
     <string name="channel_ai">AI kolegové</string>
+    <string name="channel_work">Probíhající práce</string>
+    <string name="stop">Zastavit</string>
+    <string name="works">Pracuje</string>
+    <string name="step_of">Krok %1$d z %2$d</string>
+    <string name="not_stopped">⚠️ Nezastaveno. Otevřete aplikaci.</string>
     <string name="channel_other">Všechno ostatní</string>
     <string name="reply">Odpovědět</string>
     <string name="mark_read">Označit jako přečtené</string>
     <string name="me">Já</string>
     <string name="not_sent">⚠️ Neodesláno. Otevřete aplikaci.</string>
+    <string name="channel_call">Probíhající hovor</string>
+    <string name="call_runs">Hovor běží</string>
+    <string name="channel_calls">Někdo volá</string>
+    <string name="channel_beside">Hovor vedle jiného</string>
+    <string name="call_comes">Příchozí hovor</string>
 </resources>

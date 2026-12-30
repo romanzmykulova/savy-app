@@ -96,6 +96,8 @@ class Words(
     val leftOut: String,
     val rooms: RoomWords,
     val voice: VoiceWords,
+    val talk: TalkWords,
+    val calls: CallWords,
 )
 
 private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -191,6 +193,8 @@ val English = Words(
     leftOut = "Not everything could be added. A message takes ten files at most.",
     rooms = EnglishRooms,
     voice = EnglishVoice,
+    talk = EnglishTalk,
+    calls = EnglishCalls,
 )
 
 val Czech = Words(
@@ -284,6 +288,8 @@ val Czech = Words(
     leftOut = "Nepodařilo se přidat všechno. Zpráva unese nejvýš deset souborů.",
     rooms = CzechRooms,
     voice = CzechVoice,
+    talk = CzechTalk,
+    calls = CzechCalls,
 )
 
 val LocalWords = staticCompositionLocalOf { English }

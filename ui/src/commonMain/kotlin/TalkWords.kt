@@ -1,0 +1,90 @@
+package im.savy.app.ui
+
+import im.savy.app.voice.Way as Out
+
+/** The sentences of a talk with an AI colleague. [says] = by the state of the call: what is so, and what to do about it; the name stands for %s. The Czech ones say what the page in the browser says. */
+class TalkWords(
+    val talk: String, val toCall: String, val whom: String, val about: String, val first: String, val firstKept: String, val headset: String, val nobody: String,
+    val spokeLast: String, val notHere: String, val with: (String) -> String, val talkWith: (String) -> String, val yours: (String) -> String, val minutes: (Int) -> String, val onlyYou: String, val writeTo: (String) -> String,
+    val says: Map<String, Pair<String, String>>, val dropped: (String, String) -> String, val ends: Map<String, String>, val goesOn: String, val inChat: String,
+    val quiet: (String) -> String, val whenever: String, val mumbling: (String) -> String, val interruptBy: String, val interruptTap: String,
+    val interrupt: String, val speed: String, val paces: Map<Int, String>, val write: String, val mute: String, val unmute: String, val hangUp: String, val cancel: String, val close: String,
+    val sayNow: String, val done: (String, String) -> String, val asks: (String, String) -> String, val news: (Int, String) -> String, val yes: String, val no: String, val waitsYes: (String) -> String,
+    val retry: String, val tell: String, val talkHere: String, val tryNow: String, val again: String, val talkOn: String, val allow: String, val iWrite: String,
+    val wasOver: String, val micStill: String, val cut: String, val finish: String, val unheard: String, val writes: (String) -> String,
+    val sound: String, val ways: Map<Out, String>,
+    val summary: String, val summarizing: String, val summaryNote: String, val decided: String, val todoTasks: String, val todoList: String, val openQuestion: String, val postThread: String, val postRoom: String, val throwAway: String, val throwSure: String,
+    val toDo: String, val stillOpen: String, val inThread: String, val inRoom: String, val tasksLost: (Int) -> String,
+    val direct: String, val directHow: String, val directRead: String, val linked: String, val linkedHow: String, val linkedRead: String,
+    val open: String, val openAsk: (String, String) -> String, val openYes: String, val nothingYet: String,
+)
+
+val EnglishTalk = TalkWords(
+    talk = "Talk to an AI colleague", toCall = "Back to the call", whom = "Who do you want to talk to?",
+    about = "The AI colleague knows what stands here. Nobody else hears or reads the talk, and nothing of it goes into the room until you post it.",
+    first = "The phone may now ask for the microphone. The sound is not kept, only the words are written into the talk.",
+    firstKept = "The phone may now ask for the microphone. We are testing speech recognition, so the sound of the call is kept for 30 days. Only administrators can listen to it.",
+    headset = "This phone hears its own loudspeaker. Use headphones, or the voice may interrupt itself.", nobody = "You have no AI colleague here to talk to.",
+    spokeLast = "spoke here last", notHere = "not in the room", with = { "Talking with $it" }, talkWith = { "Talk with $it" }, yours = { "Your talk with $it" }, minutes = { "$it min" }, onlyYou = "Only you see it", writeTo = { "Write to $it" },
+    says = mapOf(
+        "join" to ("Calling…" to ""), "listen" to ("Listening" to "%s hears you."), "think" to ("Thinking" to "%s has your sentence."), "speak" to ("Speaking" to ""), "ask" to ("Waiting for your yes" to "Say it, or press it."),
+        "muted" to ("Muted" to "%s does not hear you."), "mute" to ("Nothing is heard." to "The microphone is on but silent. Is something covering it, or is a headset connected?"),
+        "lost" to ("No connection" to "Trying again. The work you gave goes on."), "dead" to ("The call dropped" to ""), "gone" to ("No microphone" to "The microphone was disconnected. The work you gave goes on."),
+        "held" to ("Another call has the sound." to "The talk waits, and the work you gave goes on."),
+        "denied" to ("The app may not use the microphone." to "Allow it, or write."), "none" to ("No microphone found." to "You can write at once."), "other" to ("The call does not start." to "Another call or another app may be using the microphone."),
+        "busy" to ("All lines are busy now." to "Only a few calls can run at once. You can write at once."), "wait" to ("" to "We will tell you here when a line is free."), "free" to ("A line is free now." to ""),
+        "away" to ("Calls do not work right now." to "Try it in a moment. You can write at once."), "elsewhere" to ("The call goes on, but you are not heard here." to ""),
+    ),
+    dropped = { at, who -> "Since $at $who has not heard you. The work you gave goes on." },
+    ends = mapOf("bye" to "The call ended.", "silence" to "The call ended because nobody spoke.", "limit" to "The call ended: it reached the longest time allowed.", "taken_over" to "The call goes on somewhere else.", "error" to "The call ended because of a fault on our side.", "shutdown" to "The call ended because the voice service is restarting."),
+    goesOn = "The work you gave goes on.", inChat = "The words are here.",
+    quiet = { "It is quiet." }, whenever = "Speak whenever you like.", mumbling = { "You are speaking, but $it does not hear you." }, interruptBy = "You can interrupt with a word or a tap.", interruptTap = "You can interrupt with a tap.",
+    interrupt = "Interrupt", speed = "Speed", paces = mapOf(100 to "Slow", 115 to "Normal", 130 to "Fast"), write = "Write", mute = "Mute", unmute = "Unmute", hangUp = "Hang up", cancel = "Cancel", close = "Close",
+    sayNow = "Say it now", done = { what, who -> "$what is done. $who will say it in a pause." }, asks = { what, who -> "$what has a question. $who will say it in a pause." },
+    news = { n, who -> if (n == 1) "A piece of news is waiting. $who will say it in a pause." else "$n pieces of news are waiting. $who will say them in a pause." }, yes = "Yes", no = "No", waitsYes = { "Is it right: $it?" },
+    retry = "Try again", tell = "Tell me when one is free", talkHere = "Talk here", tryNow = "Try now", again = "Call again", talkOn = "Go on talking", allow = "Allow the microphone", iWrite = "I will write",
+    wasOver = "That call is over already.", micStill = "The microphone does not start. Check that it is connected and allowed.", cut = "You interrupted here", finish = "Let it finish", unheard = "Not heard in the call", writes = { "$it is writing" },
+    sound = "Where the voice comes from", ways = mapOf(Out.LOUD to "Loudspeaker", Out.EAR to "Earpiece", Out.WIRE to "Headset", Out.BLUETOOTH to "Bluetooth"),
+    summary = "Post a summary", summarizing = "Your AI colleague is writing the summary…", summaryNote = "Only you see it so far. Change it as you like: it is posted under your name.", decided = "What was decided", todoTasks = "To do: what is ticked becomes a task", todoList = "To do: what is ticked is listed",
+    openQuestion = "Open question", postThread = "Post to the thread", postRoom = "Post to the room", throwAway = "Throw away", throwSure = "Throw the changed summary away?", toDo = "To do:", stillOpen = "Still open:",
+    inThread = "The summary stands in the thread.", inRoom = "The summary stands in the room.", tasksLost = { "The summary is posted, but this many tasks could not be made: $it. They stand in the message as a list." },
+    direct = "Talk in this chat", directHow = "Your words go straight into it, and its AI colleague works on.", directRead = "Others read this chat too, and what you say.",
+    linked = "Quick talk linked to this chat", linkedHow = "Quick answers in a private chat; work is done here, and you hear its result.", linkedRead = "Others read this chat too, and the work you ask for in your own words.",
+    open = "Open to the room", openAsk = { room, who -> "Everybody in “$room” will read the whole talk from its beginning and can reply. $who answered with your access, so it may name things others cannot open. This cannot be taken back." }, openYes = "Open it to the room", nothingYet = "Nothing was said yet.",
+)
+
+private fun many(n: Int, one: String, few: String, more: String) = if (n == 1) one else if (n in 2..4) few else more
+
+val CzechTalk = TalkWords(
+    talk = "Promluvit si s\u00a0AI kolegou", toCall = "Zpět k\u00a0hovoru", whom = "S\u00a0kým chcete mluvit?",
+    about = "AI kolega ví, co je tu napsané. Rozhovor nikdo jiný neslyší ani nečte a\u00a0do místnosti se z\u00a0něj nic nedostane, dokud to sami nepošlete.",
+    first = "Telefon se teď může zeptat na mikrofon. Zvuk se neukládá, do rozhovoru se zapíšou jen slova.",
+    firstKept = "Telefon se teď může zeptat na mikrofon. Zkoušíme rozpoznávání řeči, proto zvuk hovoru na 30\u00a0dní uložíme. Poslechnout ho mohou jen správci.",
+    headset = "Tento telefon slyší vlastní reproduktor. Vezměte si sluchátka, jinak se hlas může přerušovat sám.", nobody = "Nemáte tu AI kolegu, se kterým by šlo mluvit.",
+    spokeLast = "psal(a) tu naposledy", notHere = "není v\u00a0místnosti", with = { "Probíhá rozhovor: $it" }, talkWith = { "Rozhovor: $it" }, yours = { "Váš rozhovor: $it" }, minutes = { "$it\u00a0min" }, onlyYou = "Vidíte ho jen vy", writeTo = { "Zpráva pro: $it" },
+    says = mapOf(
+        "join" to ("Volám…" to ""), "listen" to ("Poslouchám" to "%s vás slyší."), "think" to ("Přemýšlím" to "%s má vaši větu."), "speak" to ("Mluvím" to ""), "ask" to ("Čekám na vaše ano" to "Řekněte to, nebo stiskněte."),
+        "muted" to ("Ztlumeno" to "%s vás neslyší."), "mute" to ("Nic není slyšet." to "Mikrofon je zapnutý, ale mlčí. Nezakrývá ho něco, nebo nejsou připojená sluchátka?"),
+        "lost" to ("Bez spojení" to "Zkouším to znovu. Zadaná práce běží dál."), "dead" to ("Hovor spadl" to ""), "gone" to ("Bez mikrofonu" to "Mikrofon se odpojil. Zadaná práce běží dál."),
+        "held" to ("Zvuk má jiný hovor." to "Rozhovor počká a\u00a0zadaná práce běží dál."),
+        "denied" to ("Aplikace nesmí používat mikrofon." to "Povolte ho, nebo pište."), "none" to ("Nenašli jsme žádný mikrofon." to "Psát můžete hned."), "other" to ("Hovor se nespustil." to "Mikrofon možná používá jiný hovor nebo jiná aplikace."),
+        "busy" to ("Teď je obsazeno." to "Hovorů najednou je tu omezený počet. Psát můžete hned."), "wait" to ("" to "Až bude volno, ozveme se tady."), "free" to ("Už je volno." to ""),
+        "away" to ("Hovory teď nefungují." to "Zkuste to za chvíli. Psát můžete hned."), "elsewhere" to ("Hovor běží dál, ale odsud vás není slyšet." to ""),
+    ),
+    dropped = { at, who -> "Od $at vás $who neslyší. Zadaná práce běží dál." },
+    ends = mapOf("bye" to "Hovor skončil.", "silence" to "Hovor skončil, protože nikdo nemluvil.", "limit" to "Hovor skončil: dosáhl nejdelší povolené doby.", "taken_over" to "Hovor pokračuje jinde.", "error" to "Hovor skončil kvůli chybě na naší straně.", "shutdown" to "Hovor skončil, protože se hlasová služba restartuje."),
+    goesOn = "Zadaná práce běží dál.", inChat = "Slova zůstala tady.",
+    quiet = { "Je ticho." }, whenever = "Mluvte, až budete chtít.", mumbling = { "Mluvíte, ale $it vás neslyší." }, interruptBy = "Přerušit můžete slovem nebo klepnutím.", interruptTap = "Přerušit můžete klepnutím.",
+    interrupt = "Přerušit", speed = "Rychlost", paces = mapOf(100 to "Pomalá", 115 to "Normální", 130 to "Rychlá"), write = "Napsat", mute = "Ztlumit", unmute = "Zapnout mikrofon", hangUp = "Zavěsit", cancel = "Zrušit", close = "Zavřít",
+    sayNow = "Říct hned", done = { what, who -> "$what je hotové. $who to řekne v\u00a0pauze." }, asks = { what, who -> "$what: je tu otázka. $who ji řekne v\u00a0pauze." },
+    news = { n, who -> many(n, "Čeká zpráva. $who ji řekne v\u00a0pauze.", "Čekají $n zprávy. $who je řekne v\u00a0pauze.", "Čeká $n zpráv. $who je řekne v\u00a0pauze.") }, yes = "Ano", no = "Ne", waitsYes = { "Je to správně: $it?" },
+    retry = "Zkusit znovu", tell = "Dát vědět, až bude volno", talkHere = "Mluvit tady", tryNow = "Zkusit hned", again = "Zavolat znovu", talkOn = "Mluvit dál", allow = "Povolit mikrofon", iWrite = "Budu psát",
+    wasOver = "Ten hovor už skončil.", micStill = "Mikrofon se nespustil. Zkontrolujte, že je připojený a\u00a0povolený.", cut = "Tady jste skočili do řeči", finish = "Nechat domluvit", unheard = "V\u00a0hovoru už to nezaznělo", writes = { "$it píše" },
+    sound = "Odkud jde hlas", ways = mapOf(Out.LOUD to "Reproduktor", Out.EAR to "Sluchátko telefonu", Out.WIRE to "Sluchátka", Out.BLUETOOTH to "Bluetooth"),
+    summary = "Poslat shrnutí", summarizing = "AI kolega píše shrnutí…", summaryNote = "Zatím ho vidíte jen vy. Upravte si ho, odešle se pod vaším jménem.", decided = "Na čem jste se domluvili", todoTasks = "Co udělat: ze zaškrtnutého budou úkoly", todoList = "Co udělat: zaškrtnuté bude ve zprávě",
+    openQuestion = "Otevřená otázka", postThread = "Poslat do vlákna", postRoom = "Poslat do místnosti", throwAway = "Zahodit", throwSure = "Zahodit upravené shrnutí?", toDo = "Co udělat:", stillOpen = "Zůstává otevřené:",
+    inThread = "Shrnutí je ve vlákně.", inRoom = "Shrnutí je v\u00a0místnosti.", tasksLost = { "Shrnutí je odeslané, ale tolik úkolů se nepodařilo vytvořit: $it. Najdete je v\u00a0té zprávě jako seznam." },
+    direct = "Mluvit v\u00a0tomto chatu", directHow = "Vaše slova jdou přímo sem a\u00a0AI kolega tu pracuje dál.", directRead = "Tento chat čtou i\u00a0další lidé, tedy i\u00a0to, co řeknete.",
+    linked = "Rychlý hovor propojený s\u00a0tímto chatem", linkedHow = "Rychlé odpovědi v\u00a0soukromém chatu; práce běží tady a\u00a0její výsledek uslyšíte.", linkedRead = "Tento chat čtou i\u00a0další lidé, tedy i\u00a0práci, kterou zadáte, vašimi slovy.",
+    open = "Zpřístupnit místnosti", openAsk = { room, who -> "Všichni v\u00a0místnosti „$room“ si budou moct přečíst celý rozhovor od začátku a\u00a0odpovědět do něj. Odpovědi ($who) vznikaly s\u00a0vaším přístupem, takže v\u00a0nich může být něco, co ostatní otevřít nesmí. Nejde to vzít zpět." }, openYes = "Zpřístupnit místnosti", nothingYet = "Zatím tu nic nezaznělo.",
+)

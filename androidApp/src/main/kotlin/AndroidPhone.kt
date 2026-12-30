@@ -14,6 +14,10 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.FileProvider
+import im.savy.app.calls.AndroidRinger
+import im.savy.app.calls.LiveKitMedia
+import im.savy.app.calls.Media
+import im.savy.app.calls.Ringer
 import im.savy.app.push.AndroidBell
 import im.savy.app.push.Bell
 import im.savy.app.push.Notices
@@ -21,6 +25,8 @@ import im.savy.app.push.SendJob
 import im.savy.app.store.Folder
 import im.savy.app.store.Vault
 import im.savy.app.voice.AndroidMicrophone
+import im.savy.app.voice.AndroidSpeaker
+import im.savy.app.voice.Speaker
 import im.savy.app.voice.Microphone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.io.files.Path
@@ -58,6 +64,9 @@ class AndroidPhone(private val context: Context) : Phone {
     } catch (_: ActivityNotFoundException) { false }
 
     override val microphone: Microphone = AndroidMicrophone(context)
+    override val speaker: Speaker = AndroidSpeaker(context)
+    override val media: Media = LiveKitMedia(context)
+    override val ringer: Ringer = AndroidRinger(context)
     override val bell: Bell = AndroidBell(context)
     override val build get() = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
 

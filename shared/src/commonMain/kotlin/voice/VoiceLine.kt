@@ -97,7 +97,7 @@ class VoiceLine(private val site: Site, private val url: String, private val hel
                 is Frame.Binary -> voiceSound(frame.readBytes())
                 else -> null
             }
-            if (said == FromVoice.Ping) say(ToVoice.pong()) else if (said != null) on(said)
+            if (said is FromVoice.Ping) say(ToVoice.pong()); if (said != null) on(said)
         }
     }
 

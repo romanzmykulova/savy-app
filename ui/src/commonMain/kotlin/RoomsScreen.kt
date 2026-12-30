@@ -86,12 +86,13 @@ import im.savy.app.words.local
 import kotlin.time.Clock
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
 
 /** The rooms of the open company, the one with the newest message first. */
 @Composable
-fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Unit, room: (Int) -> Unit, lead: (Int, Int, Int) -> Unit, thread: (Int, Int) -> Unit, write: () -> Unit) {
+fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Unit, room: (Int) -> Unit, lead: (Int, Int, Int) -> Unit, thread: (Int, Int) -> Unit, write: () -> Unit, ais: () -> Unit = {}, page: (String) -> Unit = {}) {
     val words = LocalWords.current; val w = words.rooms
     val list by space.chat.list.collectAsState(); val known by space.chat.known.collectAsState(); val offline by space.chat.offline.collectAsState()
     val spaces by savy.spaces.collectAsState()
@@ -131,15 +132,16 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
         SignedOut(savy, space, company)
         if (offline) Line(words.offline, Signs.alone)
         val asks: @Composable () -> Unit = { Column { if (!offline) Asks(savy, space, company) } }
+        val aiChats = company.about.features.aiChat
         val foot = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         when {
-            known && !company.about.features.teamChat && company.about.person.id > 0 && rooms.isEmpty() -> { asks(); Middle(words.noTeamChat(company.name)) }
-            !known -> { asks(); Middle(if (offline) "" else words.loading) }
+            known && !company.about.features.teamChat && company.about.person.id > 0 && rooms.isEmpty() -> { asks(); Box(Modifier.weight(1f)) { Middle(words.noTeamChat(company.name)) } }
+            !known -> { asks(); Box(Modifier.weight(1f)) { Middle(if (offline) "" else words.loading) } }
             else -> {
                 val at = rememberLazyListState(); val first = rooms.firstOrNull()?.id ?: 0; val led = remember { intArrayOf(first) }
                 // The list holds on to the row it showed first: a room that moves to the top would stand above the screen, unseen.
                 SideEffect { if (led[0] != first) { led[0] = first; if (at.firstVisibleItemIndex == 0 && at.firstVisibleItemScrollOffset == 0) at.requestScrollToItem(0) } }
-                LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("rooms"), at, PaddingValues(top = 8.dp, bottom = foot + 8.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("rooms"), at, PaddingValues(top = 8.dp, bottom = (if (aiChats) 0.dp else foot) + 8.dp)) {
                     // It scrolls with the rooms: held sideways it would leave no place for them.
                     item("asks") { asks() }
                     item("search") {
@@ -168,7 +170,7 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
                         val people = (finds?.found.orEmpty().filter { it !in talks }.take(20) + finds?.colleagues.orEmpty().filter { it !in talks }).filter { it != list.me.id }.distinct(); val found = hits?.hits.orEmpty()
                         if (open.isNotEmpty()) { item("h2") { Heading(w.openRooms) }; items(open, { "o${it.id}" }) { r -> RoomRow(r, list.people, company.about.person.id, Modifier) { room(r.id) } } }
                         if (people.isNotEmpty()) { item("h3") { Heading(w.people) }; items(people, { "p$it" }) { id -> PersonRow(list.people[id], id, false, if (list.people[id]?.isAi == true) w.colleague else "") { lead(-id, 0, 0) } } }
-                        if (found.isNotEmpty()) { item("h4") { Heading(w.messages) }; items(found, { "m${it.message.id}" }) { h -> HitRow(h, q, list.people) { lead(h.room.id, h.root, h.message.id) } } }
+                        if (found.isNotEmpty()) { item("h4") { Heading(w.messages) }; items(found, { "m${it.message.id}" }) { h -> HitRow(h, q, list.people) { val c = h.message.call; val at = c?.found; if (at != null) page("words/${h.room.id}/${h.message.id}/${c.id}/${at.id}") else lead(h.room.id, h.root, h.message.id) } } }
                         if (hits?.more == true) item("more") { TextButton({ if (!busy) { busy = true; val word = q.trim(); scope.launch { val was = hits; space.chat.doors.search(word, 0, was?.hits?.lastOrNull()?.message?.id ?: 0)?.let { if (q.trim() == word) hits = it.copy(hits = was?.hits.orEmpty() + it.hits) }; busy = false } } }, Modifier.fillMaxWidth()) { Text(w.more) } }
                         if (shown.isEmpty() && open.isEmpty() && people.isEmpty() && found.isEmpty()) item("none") { Said(if (searching) words.loading else if (offline) words.noAnswerNow else w.nothing) }
                     } else {
@@ -183,6 +185,7 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
                 }
             }
         }
+        if (aiChats) AiFootLine(savy, space, ais)
     }
 }
 
@@ -190,7 +193,7 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
 private fun Said(said: String) = Text(said, Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 28.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 
 @Composable
-private fun Filter(said: String, n: Int, on: Boolean, tag: String, press: () -> Unit) {
+fun Filter(said: String, n: Int, on: Boolean, tag: String, press: () -> Unit) {
     val sight = remember { BringIntoViewRequester() }; LaunchedEffect(on) { if (on && tag != "all") sight.bringIntoView() }
     val colours = MaterialTheme.colorScheme; val ink = if (on) colours.onPrimaryContainer else colours.onSurfaceVariant
     Row(Modifier.bringIntoViewRequester(sight).clip(CircleShape).background(if (on) colours.primaryContainer else colours.surfaceVariant).then(if (on) Modifier.border(1.dp, colours.primary, CircleShape) else Modifier).selectable(on, role = Role.Tab, onClick = press).heightIn(min = 40.dp).padding(horizontal = 14.dp).testTag("filter-$tag"), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Text(said, style = MaterialTheme.typography.labelLarge, color = ink); if (n > 0) Text("$n", style = MaterialTheme.typography.labelMedium, color = ink) }

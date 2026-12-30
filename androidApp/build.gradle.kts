@@ -41,13 +41,22 @@ android {
             it.maxHeapSize = "2g"
         }
     }
-    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    packaging {
+        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        // LiveKit's streams of data, which nobody here uses: without them it says so once and goes on.
+        // No phone is a 32-bit x86. Packed, the sound of calls makes the download a third.
+        jniLibs { excludes += setOf("**/liblivekit_ffi.so", "**/libjnidispatch.so", "lib/x86/*.so"); useLegacyPackaging = true }
+    }
 }
 
 dependencies {
     implementation(project(":ui"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.telecom)
+    // Its AudioSwitch comes from another store than all else here and is not needed: where the sound goes is the phone's call's matter.
+    // And its small protobuf: the whole one, which the notices bring, holds the same classes.
+    implementation(libs.livekit.android) { exclude(group = "com.github.davidliu"); exclude(group = "com.google.protobuf", module = "protobuf-javalite") }
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.io.core)
     implementation(libs.unifiedpush.connector)

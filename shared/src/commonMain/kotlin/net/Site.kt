@@ -47,7 +47,7 @@ const val SESSION_COOKIE = "__Host-crm_session"
 data class SiteSession(val cookie: String, val word: String = "")
 
 /** What a CRM answered. `code` is the CRM's own name of a refusal; [json] null = that was no JSON. */
-class Answer(val status: Int, val json: JsonElement?, val cookies: List<String> = emptyList()) {
+class Answer(val status: Int, val json: JsonElement?, val cookies: List<String> = emptyList(), /** The clock of the CRM as it answered. */ val at: String = "") {
     val ok get() = status in 200..299
     private val fields get() = json as? JsonObject
     val data: JsonElement? get() = fields?.get("data")
@@ -66,11 +66,12 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
     /** The CRM ended the session: only signing in again helps. */
     val signedOut: StateFlow<Boolean> = out
 
-    suspend fun get(path: String): Answer = asked(HttpMethod.Get, path, null)
-    suspend fun delete(path: String, body: JsonElement? = null): Answer = asked(HttpMethod.Delete, path, body?.let(::json))
-    suspend fun patch(path: String, body: JsonElement): Answer = asked(HttpMethod.Patch, path, json(body))
-    suspend fun post(path: String, body: JsonElement = JsonObject(emptyMap())): Answer = asked(HttpMethod.Post, path, json(body))
-    suspend fun put(path: String, body: JsonElement): Answer = asked(HttpMethod.Put, path, json(body))
+    suspend fun get(path: String): Answer = asked(HttpMethod.Get, path, body = null)
+    suspend fun delete(path: String, body: JsonElement? = null): Answer = asked(HttpMethod.Delete, path, body = body?.let(::json))
+    suspend fun patch(path: String, body: JsonElement): Answer = asked(HttpMethod.Patch, path, body = json(body))
+    /** [patient] = somebody thinks before the answer comes. */
+    suspend fun post(path: String, body: JsonElement = JsonObject(emptyMap()), patient: Boolean = false): Answer = asked(HttpMethod.Post, path, patient, json(body))
+    suspend fun put(path: String, body: JsonElement): Answer = asked(HttpMethod.Put, path, body = json(body))
 
     /** A call that carries nobody, whoever is signed in. */
     suspend fun open(path: String, body: JsonElement? = null): Answer = ask(if (body == null) HttpMethod.Get else HttpMethod.Post, path, body?.let(::json), null)
@@ -108,14 +109,14 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
     }
 
     /** With the word REST wants, a new one when there is none or it is over (12 hours); then the same call once more. */
-    private suspend fun asked(how: HttpMethod, path: String, body: (() -> OutgoingContent)?): Answer {
+    private suspend fun asked(how: HttpMethod, path: String, patient: Boolean = false, body: (() -> OutgoingContent)?): Answer {
         if (session == null) return ask(how, path, body, null)
         if (out.value) return Answer(401, null)
         val mine = session?.word.orEmpty().ifEmpty { word("") ?: return Answer(401, null) }
-        val answer = ask(how, path, body, session)
+        val answer = ask(how, path, body, session, patient)
         if (answer.status != 401 || out.value) return answer
         word(mine) ?: return answer
-        return ask(how, path, body, session)
+        return ask(how, path, body, session, patient)
     }
 
     /** `POST /session/refresh` by the cookie alone, one at a time. null = no word: the session is over, or no answer now. */
@@ -132,7 +133,7 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
 
     private fun json(body: JsonElement): () -> OutgoingContent = { TextContent(body.toString(), ContentType.Application.Json) }
 
-    private suspend fun ask(how: HttpMethod, path: String, body: (() -> OutgoingContent)?, by: SiteSession?): Answer {
+    private suspend fun ask(how: HttpMethod, path: String, body: (() -> OutgoingContent)?, by: SiteSession?, patient: Boolean = false): Answer {
         // Read while it comes: a finished request would first take in the whole answer, however large.
         return client.prepareRequest("$address/wp-json/crm/v1/$path") {
             method = how
@@ -141,8 +142,9 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
             val content = body?.invoke()
             if (content != null) setBody(content)
             // A picture over a slow line takes longer than a word.
+            if (patient) timeout { requestTimeoutMillis = PATIENT; socketTimeoutMillis = PATIENT }
             if (content is MultiPartFormDataContent) timeout { requestTimeoutMillis = LONG; socketTimeoutMillis = 60_000 }
-        }.execute { Answer(it.status.value, read(it), it.headers.getAll(HttpHeaders.SetCookie).orEmpty()) }
+        }.execute { Answer(it.status.value, read(it), it.headers.getAll(HttpHeaders.SetCookie).orEmpty(), it.headers[HttpHeaders.Date].orEmpty()) }
     }
 
     private suspend fun read(response: HttpResponse): JsonElement? {
@@ -152,9 +154,9 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
 
     /**
      * A stream of events until it ends or falls silent; [heard] gets each event's name and data. The hub says something every 15 s.
-     * The address comes from the CRM's own answer and must be the CRM's own.
+     * The address comes from the CRM's own answer and must be the CRM's own. [line] = the longest a line may be.
      */
-    suspend fun listen(url: String, heard: suspend (String, String) -> Unit) {
+    suspend fun listen(url: String, line: Int = 64 * 1024, heard: suspend (String, String) -> Unit) {
         if (!url.startsWith("$address/")) return
         client.prepareGet(url) {
             header(HttpHeaders.Accept, "text/event-stream")
@@ -164,7 +166,7 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
             heard("open", "")
             val lines = response.bodyAsChannel(); var event = ""; val data = StringBuilder()
             while (true) {
-                val line = lines.readUTF8Line(64 * 1024) ?: break
+                val line = lines.readUTF8Line(line) ?: break
                 when {
                     line.isEmpty() -> { if (event.isNotEmpty() || data.isNotEmpty()) heard(event.ifEmpty { "message" }, data.toString()); event = ""; data.clear() }
                     line.startsWith("event:") -> event = line.substring(6).trim()
@@ -174,7 +176,7 @@ class Site(val address: String, val client: HttpClient = siteClient()) {
         }
     }
 
-    private companion object { const val MOST_BYTES = 8 * 1024 * 1024; const val LONG = 600_000L }
+    private companion object { const val MOST_BYTES = 8 * 1024 * 1024; const val LONG = 600_000L; const val PATIENT = 120_000L }
 }
 
 /** No redirect is followed: a session goes to the address the person chose and to no other. */

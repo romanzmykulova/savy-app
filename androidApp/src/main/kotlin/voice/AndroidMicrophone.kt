@@ -11,6 +11,7 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.Process
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,9 @@ class AndroidMicrophone(private val context: Context) : Microphone {
         private val record = AudioRecord.Builder().setAudioSource(if (talks) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(VoiceLine.RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
             .setBufferSizeInBytes(maxOf(AudioRecord.getMinBufferSize(VoiceLine.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), VoiceLine.FRAME_BYTES * 12)).build()
+        /** Of a talk the voice out of the speaker is taken out of what is heard; its sound is the call's own matter ([PhoneCall]). */
+        private val echo = if (talks) runCatching { AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+        private val alone = !talks
         @Volatile private var over = false
         @Volatile private var silenced = false
         /** A call from outside or another app has it: Android then gives us silence and says so here alone. */
@@ -54,7 +58,7 @@ class AndroidMicrophone(private val context: Context) : Microphone {
 
         init {
             try { record.startRecording(); check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) } catch (e: Exception) { record.release(); throw e }
-            sound.requestAudioFocus(focus); record.registerAudioRecordingCallback(context.mainExecutor, watch)
+            if (alone) sound.requestAudioFocus(focus); record.registerAudioRecordingCallback(context.mainExecutor, watch)
             thread(name = "savy-microphone") {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
                 while (!over) {
@@ -62,7 +66,7 @@ class AndroidMicrophone(private val context: Context) : Microphone {
                     while (at < frame.size && !over) { val n = record.read(frame, at, frame.size - at); if (n <= 0) { if (!over) { over = true; to.gone() }; break }; at += n }
                     if (!over && !silenced) to.frame(frame)
                 }
-                record.unregisterAudioRecordingCallback(watch); runCatching { record.stop() }; record.release(); sound.abandonAudioFocusRequest(focus)
+                record.unregisterAudioRecordingCallback(watch); runCatching { record.stop() }; echo?.release(); record.release(); if (alone) sound.abandonAudioFocusRequest(focus)
             }
         }
 

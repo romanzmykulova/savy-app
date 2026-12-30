@@ -33,6 +33,8 @@ data class About(
     @SerialName("push_key") val pushKey: String = "",
     /** The number this phone rings under; 0 = the CRM knows no address of it. */
     val device: Int = 0,
+    /** Does the CRM tell this phone of running work? null = an older one, or the phone rings nowhere. */
+    val work: Boolean? = null,
     /** Whether what rang elsewhere still should is to be asked. */
     val ask: Boolean = false,
     val colours: Colours = Colours(),

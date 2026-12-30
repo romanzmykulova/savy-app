@@ -45,7 +45,10 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     val doors = Doors(site, folder, this)
     private val busy = Mutex()
     private var live: Work? = null
-    private var bell = false
+    /** The one stream stands: it says of every room that something changed there. */
+    var bell = false; private set
+    /** Whoever else lives by that stream: told of a room, 0 = it came up; and of the app being seen or not. */
+    internal var rung: (Int) -> Unit = {}; internal var looked: (Boolean) -> Unit = {}
     /** What the screen shows, and under it. */
     @kotlin.concurrent.Volatile private var wanted = emptySet<Pair<Int, Int>>()
 
@@ -81,7 +84,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
 
     /** The app is before somebody's eyes, or is not: then there is no stream and nothing is asked. */
     fun seen(on: Boolean) {
-        live?.cancel(); live = null; bell = false
+        live?.cancel(); live = null; bell = false; looked(on)
         queue.seen(on); if (!on) acts.left()
         if (!on) return
         live = scope.launch {
@@ -129,7 +132,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
                 if (ticket != null && ticket.url.isNotEmpty()) site.listen(ticket.url + "?ticket=" + ticket.ticket) { event, data ->
                     when (event) {
                         // What came before was not heard.
-                        "open" -> { bell = true; scope.launch { refresh() } }
+                        "open" -> { bell = true; rung(0); scope.launch { refresh() } }
                         "ping" -> worked = true
                         "room" -> { worked = true; lenient.decodeFromString(Rung.serializer(), data).let { rang(it.room, it.seq) } }
                     }
@@ -144,6 +147,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     @kotlinx.serialization.Serializable private data class Rung(val room: Int = 0, val seq: Long = 0)
 
     private fun rang(room: Int, seq: Long) {
+        rung(room)
         scope.launch { if (shown.value.any { (at, column) -> at.first == room && column.seq < seq }) follow(room); pulse() }
     }
 

@@ -21,6 +21,12 @@ import im.savy.app.net.APP_PAGE
 import im.savy.app.net.Answer
 import im.savy.app.net.Newest
 import im.savy.app.net.newest
+import im.savy.app.calls.CallList
+import im.savy.app.calls.Callers
+import im.savy.app.calls.Media
+import im.savy.app.calls.Phoning
+import im.savy.app.calls.Ringer
+import im.savy.app.calls.Rings
 import im.savy.app.push.Bell
 import im.savy.app.push.PushAddress
 import im.savy.app.push.PushNotice
@@ -31,7 +37,10 @@ import im.savy.app.rooms.TeamChat
 import im.savy.app.store.Folder
 import im.savy.app.store.Vault
 import im.savy.app.voice.DictationBoot
+import im.savy.app.voice.Call
 import im.savy.app.voice.Microphone
+import im.savy.app.voice.Speaker
+import im.savy.app.voice.Talks
 import im.savy.app.voice.Speech
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -71,6 +80,12 @@ interface Phone {
     fun browse(url: String): Boolean
     /** What the phone hears with; null = the app cannot listen here yet. */
     val microphone: Microphone? get() = null
+    /** What a voice comes out of, with the phone's own idea of a call; null = nobody can talk here yet. */
+    val speaker: Speaker? get() = null
+    /** The sound of a call between people; null = this phone cannot hold one yet. */
+    val media: Media? get() = null
+    /** What it does while somebody calls. */
+    val ringer: Ringer? get() = null
     /** What rings. */
     val bell: Bell get() = Bell.None
     /** The number of this version; 0 = whoever holds it gets its versions elsewhere. */
@@ -101,6 +116,12 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
         standing = { bell.standing(first.address) },
         heard = { rooms, stood -> rooms.filter { !it.unread && (it.id to 0) in stood }.forEach { bell.clear(first.address, it.id, 0) } },
         readIn = { room, root -> bell.clear(first.address, room, root) })
+    val talks: Talks = Talks(site, scope, chat) { id, message -> aiChats.changed(id, message) }
+    /** The person's AI chats there; drawn where the organization has them for them. */
+    val aiChats = im.savy.app.aichat.AiChats(site, files, scope, { now.value.about.person.id }) { bell.clear(first.address, it) }
+    internal var calls: (CallList) -> Unit = {}
+    /** The calls between people here. */
+    val rings = Rings(site, scope, chat) { calls(it) }
     val attached = Attachments(files)
     /** What was begun and not sent, by its place. */
     val drafts = Drafts(files, scope)
@@ -118,8 +139,9 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
         try {
             site.get("app/me").read<About>()?.let { about -> faceless.value = emptySet(); company.update { it.copy(about = about, name = about.site.name.ifEmpty { it.name }, logo = if (about.site.name.isEmpty()) it.logo else about.site.logo) } }
             val today = Clock.System.now().epochSeconds / 86_400
-            ring()
+            ring(); running()
             if (phone.microphone != null) site.get("voice/dictations").let { a -> if (a.ok) takesVoice.value = a.read<DictationBoot>()?.offered == true else if (a.status == 404) takesVoice.value = false }
+            if (phone.speaker != null) talks.look()
             if (files.load<Long>(RENEWED) != today && site.post("app/renew").ok) { files.save(RENEWED) { today }; tidy() }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* as it was; asked again at the next return */ }
     }
@@ -164,7 +186,14 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     private suspend fun tell(now: Rings) {
         val answer = site.post("phone/devices", buildJsonObject { put("endpoint", now.address.endpoint); put("p256dh", now.address.p256dh); put("auth", now.address.auth); put("name", phone.name); if (now.before.isNotEmpty()) put("before", now.before) })
         val id = (answer.data as? JsonObject)?.get("id")?.jsonPrimitive?.intOrNull ?: return
-        if (answer.ok) { lately = TimeSource.Monotonic.markNow(); files.save(RINGS) { now.copy(told = true, before = "") }; device(id) }
+        if (answer.ok) { lately = TimeSource.Monotonic.markNow(); files.save(RINGS) { now.copy(told = true, before = "") }; device(id); running(true) }
+    }
+
+    /** Running work as a notice that stays: the CRM hears whether this phone shows one. An older CRM does not know the question. */
+    private suspend fun running(anew: Boolean = false) {
+        val about = company.value.about; val on = bell.showsWork()
+        if (about.device == 0 || (!anew || !on) && (about.work == null || about.work == on)) return
+        if (site.post("app/work", buildJsonObject { put("on", on) }).ok) company.update { it.copy(about = it.about.copy(work = on)) }
     }
 
     private fun device(id: Int) = company.update { it.copy(about = it.about.copy(device = id)) }
@@ -223,7 +252,7 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     private suspend fun had(file: String, at: Path, most: Long) = try { site.download(file, at, most) } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
 
     /** Nothing of it writes any more when this comes back. */
-    internal suspend fun end() { chat.seen(false); scope.coroutineContext[Job]!!.cancelAndJoin(); site.client.close() }
+    internal suspend fun end() { chat.seen(false); aiChats.seen(false); scope.coroutineContext[Job]!!.cancelAndJoin(); site.client.close() }
     private companion object { const val RENEWED = "renewed.json"; const val RINGS = "rings.json"; const val PICTURE = 15_000_000L; const val FILE = 200_000_000L; const val FACE = 3_000_000L }
 }
 
@@ -249,7 +278,13 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
 
     private val scope = CoroutineScope(SupervisorJob() + on)
     /** null = this phone cannot listen. */
-    val speech: Speech? = phone.microphone?.let { Speech(on, it) }
+    val speech: Speech? = phone.microphone?.let { Speech(on, it) { call?.state?.value?.holds == true || phoning?.state?.value?.on == true } }
+    /** The person's call with an AI colleague; null = this phone cannot. */
+    val call: Call? = phone.speaker?.let { to -> phone.microphone?.let { Call(on, it, to, phone.files, { speech?.stop() }, { phoning?.state?.value?.on == true }) } }
+    /** The person's call with other people; null = this phone cannot hold one. */
+    val phoning: Phoning? = phone.media?.let { Phoning(on, it) { speech?.stop(); call?.hang() } }
+    /** Who calls the person now, everywhere. */
+    val callers = Callers(on, phoning, phone.ringer, ::of)
     private val one = Mutex()
     private val all = MutableStateFlow<List<Space>>(emptyList())
     val spaces: StateFlow<List<Space>> = all
@@ -282,7 +317,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     private fun start(company: Company, cookie: String?): Space {
         val files = phone.files.inside(company.host); val person = company.about.person.id
         if (files.load<Int>(OWNER) != person) { files.clear(); files.save(OWNER) { person } }
-        return Space(company, files, cookie, on, phone)
+        return Space(company, files, cookie, on, phone).also(callers::watch)
     }
 
     private fun watch(space: Space) { space.scope.launch { space.now.collect { keep() } } }
@@ -294,9 +329,9 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         eyes.value = on
         // A phone in the pocket writes nothing down: the last words still come.
         if (!on) speech?.stop()
-        all.value.forEach { it.chat.seen(on && it.site.session != null) }
+        callers.seen(on); all.value.forEach { it.chat.seen(on && it.site.session != null); it.aiChats.seen(on && it.site.session != null) }
         if (on) { all.value.forEach { space -> space.scope.launch { space.ask() } }; scope.launch { look() } }
-        else if (all.value.any { it.chat.queue.goes }) phone.sendLater()
+        else if (all.value.any { it.chat.queue.goes || it.aiChats.goes }) phone.sendLater()
     }
 
     /** The person let the app ring, or took it back. */
@@ -309,7 +344,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     // ── notices ────────────────────────────────────────────────────────────
 
     /** Where a notice led; room 0 = the company's list. */
-    data class Place(val company: String, val room: Int, val root: Int, val message: Int = 0)
+    data class Place(val company: String, val room: Int, val root: Int, val message: Int = 0, /** A talk with an AI colleague over it. */ val talk: Int = 0, /** An AI chat. */ val chat: Int = 0)
     private val led = MutableStateFlow<Place?>(null)
     val leads: StateFlow<Place?> = led
     fun arrivedAt(place: Place) { led.compareAndSet(place, null) }
@@ -323,7 +358,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     fun addressed(company: String, address: PushAddress) { of(company)?.let { it.scope.launch { it.addressed(address) } } }
 
     /** Is what a notice is about before the person's eyes? Then nothing rings. */
-    fun isBefore(company: String, notice: PushNotice): Boolean = eyes.value && which.value == company && notice.data.room > 0 && of(company)?.chat?.top == notice.data.room to notice.data.thread
+    fun isBefore(company: String, notice: PushNotice): Boolean = eyes.value && which.value == company && (notice.data.room > 0 && of(company)?.chat?.top == notice.data.room to notice.data.thread || notice.data.chat > 0 && of(company)?.aiChats?.top == notice.data.chat)
 
     /** How a company looks in a notice: its name where there are more, and its main colour. null = it is not here any more. */
     fun lookOf(company: String): Pair<String, String>? = of(company)?.now?.value?.let { c -> (if (all.value.size > 1) c.name else "") to c.about.colours.let { if (it.mode == "dark") it.dark else it.light }["primary"].orEmpty() }
@@ -332,6 +367,9 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     fun markOf(company: String): Path? = of(company)?.mark
 
     /** A notice is on the screen, or was not needed there ([shown]): the CRM hears of it, and what it is about comes into the phone. */
+    /** Is it of somebody who calls, or of one who does not any more? Then the ringer has it, and there is no notice. */
+    fun rang(company: String, notice: PushNotice): Boolean = of(company)?.let { callers.pushed(it, notice) } ?: false
+
     suspend fun arrived(company: String, notice: PushNotice, shown: Boolean) {
         val space = of(company) ?: return phone.bell.forget(company)
         // Counted by the word alone: whoever is signed in says nothing here.
@@ -339,8 +377,11 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
             try { if (space.site.open("phone/arrived", buildJsonObject { put("token", notice.data.token) }).status < 500) break } catch (e: CancellationException) { throw e } catch (_: Exception) { }
             kotlinx.coroutines.delay(1_000)
         }
-        if (notice.data.room > 0) space.chat.bring(notice.data.room, notice.data.thread)
+        if (notice.data.room > 0) space.chat.bring(notice.data.room, notice.data.thread) else if (notice.data.chat > 0 && space.now.value.about.features.aiChat) space.aiChats.bring(notice.data.chat)
     }
+
+    /** The notice of a call that runs was tapped. */
+    fun toCall() { if (phoning?.state?.value?.on == true) phoning.show() else call?.state?.value?.spot?.takeIf { it.talk > 0 }?.let { open(it.company); led.value = if (it.room > 0) Place(it.company, it.room, it.root, talk = it.talk) else Place(it.company, 0, 0, chat = it.talk) } }
 
     /** The bundle of a company was tapped: its list. */
     fun toList(company: String) { if (of(company) != null) { open(company); led.value = Place(company, 0, 0) } }
@@ -351,8 +392,9 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         if (notice.data.token.isNotEmpty()) space.scope.launch { try { space.site.open("phone/arrived", buildJsonObject { put("token", notice.data.token); put("opened", true) }) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
         open(company)
         // The place before may be another company's, with a room of the same number.
-        led.value = Place(company, notice.data.room, notice.data.thread)
-        if (notice.data.room == 0 && notice.data.url.startsWith("$company/")) phone.browse(notice.data.url)
+        val chat = if (notice.data.room == 0 && space.now.value.about.features.aiChat) notice.data.chat else 0
+        led.value = Place(company, notice.data.room, notice.data.thread, chat = chat)
+        if (notice.data.room == 0 && chat == 0 && notice.data.url.startsWith("$company/")) phone.browse(notice.data.url)
     }
 
     /** Written in a notice: it goes the way of every message, and what was answered was read. false = the CRM did not take it; it waits in the room for the person. */
@@ -366,12 +408,19 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         return false
     }
 
+    /** Written in a notice to an AI colleague, in one of the person's AI chats. */
+    suspend fun answerAi(company: String, chat: Int, text: String): Boolean = of(company)?.aiChats?.answer(chat, text) { phone.sendLater() } ?: false
+    /** Read in its notice. */
+    suspend fun sawAi(company: String, chat: Int): Boolean = of(company)?.aiChats?.saw(chat) ?: false
+    /** *Stop* in the notice of running work. */
+    suspend fun stopAi(company: String, chat: Int): Boolean = of(company)?.aiChats?.stopped(chat) ?: false
+
     suspend fun marked(company: String, room: Int, root: Int, message: Int): Boolean = of(company)?.chat?.marked(room, root, message) ?: false
 
     /** Sends what waits, everywhere. true = nothing is left that could go. */
     suspend fun flush(within: Long): Boolean {
-        all.value.forEach { it.chat.queue.wake() }
-        return withTimeoutOrNull(within) { while (all.value.any { it.chat.queue.goes }) kotlinx.coroutines.delay(200); true } ?: false
+        all.value.forEach { it.chat.queue.wake(); it.aiChats.wake() }
+        return withTimeoutOrNull(within) { while (all.value.any { it.chat.queue.goes || it.aiChats.goes }) kotlinx.coroutines.delay(200); true } ?: false
     }
 
     // ── a newer version ────────────────────────────────────────────────────
@@ -391,7 +440,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     }
 
     /** The phone is online again. */
-    fun online() { if (eyes.value) all.value.forEach { it.chat.queue.wake(); it.scope.launch { it.chat.refresh() } } }
+    fun online() { phoning?.online(); if (eyes.value) all.value.forEach { it.chat.queue.wake(); it.aiChats.wake(); it.scope.launch { it.chat.refresh() } } }
 
     fun lookAsPhone(on: Boolean) { phoneLook.value = on; keep() }
 
@@ -447,14 +496,14 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         val old = all.value.firstOrNull { it.now.value.address == back.address }
         val fresh = Site(back.address).apply { session = SiteSession("$SESSION_COOKIE=$cookie") }
         val about = try { fresh.get("app/me").read<About>() } catch (e: CancellationException) { throw e } catch (_: Exception) { null } finally { fresh.client.close() }
-        old?.end()
+        old?.let { call?.leave(it.talks); phoning?.leave(it); callers.gone(back.address); it.end() }
         // What stands on the screen was another person's, and so would be an answer to it.
         if (old != null && old.now.value.about.person.id != person.id) phone.bell.forget(back.address)
         phone.vault.put(back.address, cookie)
         val space = start(Company(back.address, away.name.ifEmpty { back.address.removePrefix("https://") }, about ?: (old?.now?.value?.about ?: About()).copy(person = person), away.logo), cookie)
         all.update { list -> if (old == null) list + space else list.map { if (it === old) space else it } }
         which.value = back.address; watch(space); keep(); calm()
-        if (eyes.value) space.chat.seen(true)
+        if (eyes.value) { space.chat.seen(true); space.aiChats.seen(true) }
         // It rings from now on where the phone already lets it, not first at the next return.
         space.scope.launch { space.ask() }
     }
@@ -472,7 +521,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
         val space = all.value.firstOrNull { it.now.value.address == address } ?: return
         all.update { list -> list.filter { it !== space } }
         if (which.value == address) which.value = all.value.firstOrNull()?.now?.value?.address.orEmpty()
-        phone.vault.put(address, null); keep(); phone.bell.forget(address)
+        call?.leave(space.talks); phoning?.leave(space); callers.gone(address); phone.vault.put(address, null); keep(); phone.bell.forget(address)
         val session = space.site.session
         scope.launch {
             one.withLock { space.end(); if (all.value.none { it.now.value.address == address }) phone.files.inside(space.now.value.host).clear() }

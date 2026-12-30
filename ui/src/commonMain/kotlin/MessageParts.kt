@@ -89,6 +89,7 @@ import im.savy.app.rooms.Reaction
 import im.savy.app.rooms.Room
 import im.savy.app.rooms.Unsent
 import im.savy.app.ui.LocalWords
+import im.savy.app.voice.TalkOf
 import im.savy.app.words.local
 import im.savy.app.words.read
 import im.savy.app.words.said
@@ -109,7 +110,7 @@ fun Day(said: String) = Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom 
 }
 
 /** What one person says in a row hangs together: the corners towards it are small. */
-private fun bubble(mine: Boolean, headed: Boolean, ends: Boolean): Shape {
+internal fun bubble(mine: Boolean, headed: Boolean, ends: Boolean): Shape {
     val far = 19.dp; val near = 6.dp
     return if (mine) RoundedCornerShape(far, if (headed) far else near, if (ends) far else near, far) else RoundedCornerShape(if (headed) far else near, far, far, if (ends) far else near)
 }
@@ -117,7 +118,7 @@ private fun bubble(mine: Boolean, headed: Boolean, ends: Boolean): Shape {
 /** What a message needs to know of the column it stands in. [thread] null = this is a thread already; [bare] = there is room for the words alone; [go] leads to a room, a thread in it and a message of either. */
 class Talk(
     val space: Space, val people: Map<Int, Person>, val me: Int, val room: Room?, val root: Int, val thread: ((Int) -> Unit)?, val ask: (Message) -> Unit,
-    val go: (Int, Int, Int) -> Unit, val opened: MutableMap<Int, Boolean>, val bare: Boolean, val messages: () -> List<Message>,
+    val go: (Int, Int, Int) -> Unit, val opened: MutableMap<Int, Boolean>, val bare: Boolean, /** One's own talks that stand under a message, and the way into one. */ val talks: (Int) -> List<TalkOf>, val talk: (Int) -> Unit, val page: (String) -> Unit, val messages: () -> List<Message>,
 ) {
     /** May one put a sign there. */
     val reacts = room?.can?.write == true && room.inside
@@ -151,7 +152,8 @@ fun Said(t: Talk, m: Message, headed: Boolean, ends: Boolean, lit: Boolean, note
             else {
                 // A tap leads into the thread, a long press asks what to do; in the thread itself both ask.
                 val press = Modifier.pressed(words, thread, { t.ask(m) }).testTag("said")
-                if (m.md.isNotEmpty()) Bubble(mine, bubble(mine, headed, ends), press) { Read(remember(m.id, m.seq, m.md) { read(m.text) }, t.me) }
+                if (m.call != null) CallCard(t, m) { call, at -> t.page("words/${m.room}/${m.id}/$call/$at") }
+                else if (m.md.isNotEmpty()) Bubble(mine, bubble(mine, headed, ends), press) { Read(remember(m.id, m.seq, m.md) { read(m.text) }, t.me) }
                 m.files.forEach { Filed(t.space, it) }
                 val uri = LocalUriHandler.current
                 for (task in m.tasks) Under(Signs.task, task.title.ifEmpty { words.rooms.task }, task.status, Modifier.semantics { contentDescription = "${words.rooms.task}: ${task.title}, ${task.status}" }) { if (task.url.startsWith("${t.space.site.address}/")) uri.openUri(task.url) }
@@ -161,6 +163,7 @@ fun Said(t: Talk, m: Message, headed: Boolean, ends: Boolean, lit: Boolean, note
                     Text(words.rooms.onlyYou, style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
                 }
             }
+            for (one in t.talks(m.id)) Under(Signs.wave, if (one.live) words.talk.with(one.name) else words.talk.yours(one.name), if (one.live) "" else words.talk.minutes(maxOf(1, (one.seconds + 30) / 60)) + " · " + words.talk.onlyYou, Modifier.testTag("talk"), if (one.live) colours.primary else colours.onSurfaceVariant) { t.talk(one.id) }
             if (!t.bare && (!m.deleted || replies > 0)) Foot(t, m, mine, thread)
         }
     }
@@ -195,7 +198,7 @@ private fun Marked(sign: ImageVector, said: String, shown: String = "") = Row(Mo
 
 /** A line that hangs under a message: what it is, and where it stands. */
 @Composable
-private fun Under(sign: ImageVector, said: String, state: String, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, press: () -> Unit) {
+fun Under(sign: ImageVector, said: String, state: String, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, press: () -> Unit) {
     val colours = MaterialTheme.colorScheme; val shape = RoundedCornerShape(14.dp)
     Row(Modifier.padding(top = 4.dp).background(colours.background, shape).border(1.dp, colours.outlineVariant, shape).clip(shape).clickable(role = Role.Button, onClick = press).then(modifier).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Sign(sign, 20.dp, tint)
@@ -321,7 +324,7 @@ private fun Modifier.pressed(words: Words, thread: (() -> Unit)?, ask: () -> Uni
 
 /** One's own stands on the organization's colour, what others say on the quiet one. */
 @Composable
-private fun Bubble(mine: Boolean, shape: Shape, press: Modifier, said: @Composable () -> Unit) {
+internal fun Bubble(mine: Boolean, shape: Shape, press: Modifier, said: @Composable () -> Unit) {
     val own = LocalMine.current.takeIf { mine } ?: MaterialTheme.colorScheme
     // Painted, not cut out: four different corners cut out of each bubble cost a talk that scrolls dearly.
     val body: @Composable () -> Unit = { CompositionLocalProvider(LocalContentColor provides own.onSurface) { Box(Modifier.background(own.surfaceVariant, shape).then(press).padding(horizontal = 14.dp, vertical = 9.dp)) { said() } } }

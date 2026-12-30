@@ -42,19 +42,22 @@ object Notices {
     private val kinds = mapOf(
         "messages" to (R.string.channel_messages to NotificationManager.IMPORTANCE_HIGH), "mentions" to (R.string.channel_mentions to NotificationManager.IMPORTANCE_HIGH),
         "ai" to (R.string.channel_ai to NotificationManager.IMPORTANCE_HIGH), "other" to (R.string.channel_other to NotificationManager.IMPORTANCE_DEFAULT),
+        CALL to (R.string.channel_call to NotificationManager.IMPORTANCE_LOW),
     )
     private const val ONE = 1
     private const val BUNDLE = 2
+    /** The channel of a call that runs. */
+    const val CALL = "running"
     const val NOTICE = "notice"; const val COMPANY = "company"; const val WORDS = "words"
 
-    fun prepare(context: Context) = context.getSystemService(NotificationManager::class.java)
-        .createNotificationChannels(kinds.map { (id, how) -> NotificationChannel(id, context.getString(how.first), how.second) })
+    fun prepare(context: Context) = WorkNotice.prepare(context).also { context.getSystemService(NotificationManager::class.java)
+        .createNotificationChannels(kinds.map { (id, how) -> NotificationChannel(id, context.getString(how.first), how.second) }) }
 
     fun may(context: Context) = (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
         && NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     /** `<company> room/<room>/<thread>`, or what the CRM calls it. The company's address holds no space. */
-    private fun tagOf(company: String, notice: PushNotice) = if (notice.data.room > 0) tagOf(company, notice.data.room, notice.data.thread) else "$company ${notice.tag}"
+    private fun tagOf(company: String, notice: PushNotice) = if (notice.data.room > 0) tagOf(company, notice.data.room, notice.data.thread) else if (notice.data.chat > 0) "$company chat/${notice.data.chat}" else "$company ${notice.tag}"
     private fun tagOf(company: String, room: Int, root: Int) = "$company room/$room/$root"
 
     private fun standing(context: Context, company: String) = context.getSystemService(NotificationManager::class.java).activeNotifications.filter { it.id == ONE && it.tag?.startsWith("$company ") == true }
@@ -64,6 +67,7 @@ object Notices {
     }.toSet()
 
     fun clear(context: Context, company: String, room: Int, root: Int) = gone(context, company, tagOf(company, room, root))
+    fun clear(context: Context, company: String, chat: Int) { gone(context, company, "$company chat/$chat"); WorkNotice.clear(context, company, chat) }
     fun clear(context: Context, company: String, notice: PushNotice) = gone(context, company, tagOf(company, notice))
 
     @Synchronized private fun gone(context: Context, company: String, tag: String) {
@@ -72,7 +76,7 @@ object Notices {
         if (standing(context, company).none { it.tag != tag }) NotificationManagerCompat.from(context).cancel(company, BUNDLE)
     }
 
-    fun forget(context: Context, company: String) { standing(context, company).forEach { NotificationManagerCompat.from(context).cancel(it.tag, ONE) }; NotificationManagerCompat.from(context).cancel(company, BUNDLE) }
+    fun forget(context: Context, company: String) { standing(context, company).forEach { NotificationManagerCompat.from(context).cancel(it.tag, ONE) }; WorkNotice.forget(context, company); NotificationManagerCompat.from(context).cancel(company, BUNDLE) }
 
     /** [look] = the company's name, '' where there is one alone, and its colour. [mine] = what the person answered here: it joins the talk without a sound. */
     @Synchronized fun show(context: Context, company: String, look: Pair<String, String>, notice: PushNotice, mine: String? = null, mark: Path? = null): Boolean {
@@ -86,10 +90,12 @@ object Notices {
             .setSmallIcon(R.drawable.ic_notice).setColor(colour).setGroup(company).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setContentIntent(opens(context, company, tag, notice)).setAutoCancel(true).setOnlyAlertOnce(mine != null).setSilent(mine != null)
         if (look.first.isNotEmpty()) built.setSubText(look.first)
-        if (data.room > 0) {
+        // What an AI colleague wrote in a chat is answered here as a message in a room is.
+        val chat = data.chat > 0 && data.from.isNotEmpty(); val where = if (chat) notice.title.removePrefix(data.from).trimStart(',', ' ') else data.where
+        if (data.room > 0 || chat) {
             val who = Person.Builder().setName(data.from.ifEmpty { notice.title }).setKey("$company ${data.from}").setIcon(IconCompat.createWithBitmap(face(context, data))).build()
             val talk = before?.let(NotificationCompat.MessagingStyle::extractMessagingStyleFromNotification) ?: NotificationCompat.MessagingStyle(Person.Builder().setName(context.getString(R.string.me)).build())
-            talk.setConversationTitle(data.where.ifEmpty { null }).setGroupConversation(data.where.isNotEmpty())
+            talk.setConversationTitle(where.ifEmpty { null }).setGroupConversation(where.isNotEmpty())
             if (mine == null) talk.addMessage(notice.body, if (data.at > 0) data.at * 1000 else System.currentTimeMillis(), who) else talk.addMessage(mine, System.currentTimeMillis(), null as Person?)
             built.setStyle(talk).setCategory(NotificationCompat.CATEGORY_MESSAGE).setNumber(talk.messages.count { it.person != null })
             built.addAction(NotificationCompat.Action.Builder(R.drawable.ic_notice, context.getString(R.string.reply), asks(context, company, tag, notice, NoticeReceiver.REPLY))
@@ -108,8 +114,8 @@ object Notices {
     private fun carries(intent: Intent, company: String, tag: String, notice: PushNotice) = intent.setData(Uri.fromParts("notice", tag, null)).putExtra(COMPANY, company).putExtra(NOTICE, lenient.encodeToString(PushNotice.serializer(), notice))
     fun noticeOf(intent: Intent): Pair<String, PushNotice>? = runCatching { intent.getStringExtra(COMPANY)!! to lenient.decodeFromString(PushNotice.serializer(), intent.getStringExtra(NOTICE)!!) }.getOrNull()
 
-    private fun opens(context: Context, company: String, tag: String, notice: PushNotice) = PendingIntent.getActivity(context, 0, carries(Intent(context, MainActivity::class.java).setAction(MainActivity.TAPPED), company, tag, notice), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    private fun asks(context: Context, company: String, tag: String, notice: PushNotice, what: String) = PendingIntent.getBroadcast(context, 0, carries(Intent(context, NoticeReceiver::class.java).setAction(what), company, tag, notice),
+    internal fun opens(context: Context, company: String, tag: String, notice: PushNotice) = PendingIntent.getActivity(context, 0, carries(Intent(context, MainActivity::class.java).setAction(MainActivity.TAPPED), company, tag, notice), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    internal fun asks(context: Context, company: String, tag: String, notice: PushNotice, what: String) = PendingIntent.getBroadcast(context, 0, carries(Intent(context, NoticeReceiver::class.java).setAction(what), company, tag, notice),
         PendingIntent.FLAG_UPDATE_CURRENT or if (what == NoticeReceiver.REPLY) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
 
     // ── faces ──────────────────────────────────────────────────────────────
@@ -117,7 +123,7 @@ object Notices {
     private fun kept(context: Context, url: String) = File(File(context.cacheDir, "faces").apply { mkdirs() }, MessageDigest.getInstance("SHA-256").digest(url.encodeToByteArray()).joinToString("") { "%02x".format(it) })
 
     /** The person's picture if the phone has it, else their letters: no notice waits for a picture. */
-    private fun face(context: Context, data: PushNotice.Data): Bitmap {
+    internal fun face(context: Context, data: PushNotice.Data): Bitmap {
         val side = 128; val out = createBitmap(side, side); val on = Canvas(out); val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val picture = if (data.face.isEmpty()) null else kept(context, data.face).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
         if (picture != null) {

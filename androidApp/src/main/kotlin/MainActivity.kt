@@ -33,9 +33,10 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> intent.dataString?.let(savy::came)
             // Begun anew from the list of recent apps, the phone hands over the old tap once more.
             TAPPED -> if (!again) Notices.noticeOf(intent)?.let { (company, notice) -> Notices.clear(this, company, notice); savy.tapped(company, notice) }
+            CALL -> savy.toCall()
             LIST -> if (!again) intent.getStringExtra(Notices.COMPANY)?.let(savy::toList)
         }
     }
 
-    companion object { const val TAPPED = "im.savy.app.TAPPED"; const val LIST = "im.savy.app.LIST" }
+    companion object { const val TAPPED = "im.savy.app.TAPPED"; const val LIST = "im.savy.app.LIST"; const val CALL = "im.savy.app.CALL" }
 }

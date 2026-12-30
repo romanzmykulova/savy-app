@@ -16,6 +16,10 @@ data class PushNotice(val title: String, val body: String = "", val navigate: St
     data class Data(
         val token: String = "", val url: String = "", val room: Int = 0, val thread: Int = 0, val message: Int = 0, val chat: Int = 0,
         val kind: String = "other", val from: String = "", val by: Int = 0, val face: String = "", val where: String = "", val at: Long = 0,
+        /** Of running work (`kind` work): `works` or `ended`, the chat's name, the step it is at, how many are done, since when (unix). */
+        val state: String = "", val title: String = "", val step: String = "", val done: Int = 0, val all: Int = 0, val began: Long = 0,
+        /** Of a call between people: it rings now, until then (unix); [quiet] = it does not any more. */
+        val call: Int = 0, val ring: Boolean = false, val until: Long = 0, val quiet: Boolean = false,
     )
 }
 
@@ -38,6 +42,10 @@ interface Bell {
     fun standing(company: String): Set<Pair<Int, Int>>
     /** What stands about this room or thread was seen. */
     fun clear(company: String, room: Int, root: Int)
+    /** The same about one of the AI chats. */
+    fun clear(company: String, chat: Int) {}
+    /** Does this phone show running work as a notice that stays? The CRM tells it of none otherwise. */
+    fun showsWork(): Boolean = false
 
     /** A phone that cannot ring. */
     object None : Bell {
