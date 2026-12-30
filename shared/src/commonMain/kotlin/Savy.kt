@@ -440,7 +440,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     }
 
     /** The phone is online again. */
-    fun online() { phoning?.online(); if (eyes.value) all.value.forEach { it.chat.queue.wake(); it.aiChats.wake(); it.scope.launch { it.chat.refresh() } } }
+    fun online() { phoning?.online(); if (eyes.value) all.value.forEach { it.chat.queue.wake(); it.aiChats.wake(); it.scope.launch { it.chat.refresh() }; it.scope.launch { it.ask() } } }
 
     fun lookAsPhone(on: Boolean) { phoneLook.value = on; keep() }
 

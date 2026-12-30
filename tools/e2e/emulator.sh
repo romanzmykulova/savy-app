@@ -11,8 +11,9 @@ echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sud
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
 (yes || true) | "$sdk/sdkmanager" --install "$image" emulator platform-tools >/dev/null
 echo no | "$sdk/avdmanager" create avd -f -n phone -k "$image" -d pixel_6 >/dev/null
-nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none > "$log" 2>&1 &
-sleep 8; kill -0 $! # ended already = red at once
+# Sound stays on and gRPC is open: speech is injected into the microphone. An emulator that will not start so starts silent.
+phone() { nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window "$@" -grpc 8554 -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none > "$log" 2>&1 & }
+phone; sleep 15; kill -0 $! || { cat "$log"; phone -no-audio; sleep 8; kill -0 $!; }
 timeout 240 adb wait-for-device
 for _ in $(seq 200); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
