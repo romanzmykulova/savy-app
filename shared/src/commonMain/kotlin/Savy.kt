@@ -41,6 +41,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -78,6 +81,16 @@ interface Phone {
     fun sendLater() {}
 }
 
+/** What was begun and not sent, by its place. It outlives the process: written a moment after the last letter. */
+class Drafts(files: Folder, scope: CoroutineScope) {
+    private val all = MutableStateFlow(files.load<Map<String, String>>(FILE).orEmpty())
+    init { scope.launch { all.drop(1).collectLatest { delay(400); files.save(FILE) { all.value } } } }
+    operator fun get(place: String) = all.value[place]
+    operator fun set(place: String, text: String) = all.update { if (text.isEmpty()) it - place else it + (place to text) }
+    fun remove(place: String) = all.update { it - place }
+    private companion object { const val FILE = "drafts.json" }
+}
+
 /** One company at work: its client, its session, its files, its rooms. Two never share any of them. */
 class Space(private val first: Company, private val files: Folder, cookie: String?, on: CoroutineDispatcher, private val phone: Phone) {
     val scope = CoroutineScope(SupervisorJob() + on)
@@ -90,7 +103,7 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
         readIn = { room, root -> bell.clear(first.address, room, root) })
     val attached = Attachments(files)
     /** What was begun and not sent, by its place. */
-    val drafts = HashMap<String, String>()
+    val drafts = Drafts(files, scope)
     /** A message being changed, by its place: it waits there while the person is elsewhere. [text] as the box has it, [was] = whom it named. */
     data class Editing(val message: im.savy.app.rooms.Message, val text: String, val was: List<im.savy.app.words.Callable>)
     val edits = MutableStateFlow<Map<String, Editing>>(emptyMap())

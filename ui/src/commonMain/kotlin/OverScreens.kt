@@ -218,6 +218,8 @@ fun NewScreen(space: Space, person: Int, back: () -> Unit, made: (Int) -> Unit) 
                 items(its, { "p${it.id}" }) { p -> Way(Signs.folder, p.title, p.client.ifEmpty { p.number }) { project = p.id; projectName = p.title; open = false; q = "" } }
             }
         }
+        // The box goes while somebody looks for one more: nobody would see that the microphone is on.
+        val speech = LocalSpeech.current; LaunchedEffect(any && q.isEmpty()) { if (!(any && q.isEmpty()) && speech?.state?.value?.let { it.runs && it.box?.place == "new" } == true) speech.stop() }
         if (any && q.isEmpty()) Composer(space, 0, 0, false, people.map { Callable(it, nameOf(it), "", list.people[it]?.avatar.orEmpty(), list.people[it]?.isAi == true) }, "new", busy, true) { text, files, _ -> send(text, files) }
     }
 }

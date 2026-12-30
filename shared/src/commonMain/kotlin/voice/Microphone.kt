@@ -6,7 +6,8 @@ import kotlin.math.log10
 interface Microphone {
     /** '' = it listens from now on. Else why not: `denied`, `none`, `other`. [talks] = a voice answers out of the speaker: the phone takes that one out of what it hears. */
     suspend fun open(talks: Boolean, to: Ear): String
-    fun close()
+    /** Only of who has it: somebody else may have taken it over meanwhile. */
+    fun close(of: Ear)
 }
 
 interface Ear {

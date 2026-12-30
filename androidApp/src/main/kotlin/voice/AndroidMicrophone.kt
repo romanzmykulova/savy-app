@@ -29,13 +29,15 @@ class AndroidMicrophone(private val context: Context) : Microphone {
         }
     }
 
-    override fun close() { synchronized(this) { now?.end(); now = null } }
+    override fun close(of: Ear) { synchronized(this) { if (now?.to === of) { now?.end(); now = null } } }
 
     @SuppressLint("MissingPermission")
-    private inner class Taken(talks: Boolean, private val to: Ear) {
+    private inner class Taken(talks: Boolean, val to: Ear) {
+        // Android knows who asked by this object: one for each, or the one before would give back what is ours.
+        private val own = object : AudioManager.OnAudioFocusChangeListener { override fun onAudioFocusChange(change: Int) {} }
         // Music and videos rest while somebody speaks into the phone.
         private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).setOnAudioFocusChangeListener {}.build()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).setOnAudioFocusChangeListener(own).build()
         private val record = AudioRecord.Builder().setAudioSource(if (talks) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(VoiceLine.RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
             .setBufferSizeInBytes(maxOf(AudioRecord.getMinBufferSize(VoiceLine.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), VoiceLine.FRAME_BYTES * 12)).build()

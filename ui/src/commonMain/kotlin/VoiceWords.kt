@@ -10,7 +10,6 @@ class VoiceWords(
     val settings: String,
     val putAway: String,
     val micOn: String,
-    val micOff: String,
     val unheardToo: (Int) -> String,
     val says: Map<String, Pair<String, String>>,
 )
@@ -24,7 +23,6 @@ val EnglishVoice = VoiceWords(
     settings = "Allow the microphone",
     putAway = "Close the notice",
     micOn = "The microphone is on.",
-    micOff = "The microphone is off. Your words are in the box.",
     unheardToo = { "The last $it s were not: say them again." },
     says = mapOf(
         "asking" to ("The microphone starts…" to ""),
@@ -64,7 +62,6 @@ val CzechVoice = VoiceWords(
     settings = "Povolit mikrofon",
     putAway = "Zavřít upozornění",
     micOn = "Mikrofon je zapnutý.",
-    micOff = "Mikrofon je vypnutý. Vaše slova jsou v\u00a0poli.",
     unheardToo = { "Posledních $it\u00a0s ne: řekněte je znovu." },
     says = mapOf(
         "asking" to ("Mikrofon se spouští…" to ""),

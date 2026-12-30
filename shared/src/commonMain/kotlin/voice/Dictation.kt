@@ -2,9 +2,11 @@ package im.savy.app.voice
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable data class DictationTicket(val dictation: String = "", val url: String = "", val ticket: String = "")
@@ -16,8 +18,8 @@ enum class Stage { IDLE, ASKING, STARTING, LISTENING, PAUSED, LOST, FINISHING }
 
 /** Who is told what comes of a dictation. */
 interface Writes {
-    /** [full] = the line is down so long that the microphone stopped. */
-    fun stands(at: Stage, full: Boolean)
+    /** [full] = the line is down so long that the microphone stopped; [off] = it listens no more, whatever ended it. */
+    fun stands(at: Stage, full: Boolean, off: Boolean)
     /** The sentence being spoken, whole and anew each time, '' = none is; its first [sure] characters stood there before too. */
     fun live(text: String, sure: Int)
     /** A finished sentence: it takes the place of the live one. */
@@ -36,7 +38,7 @@ interface Writes {
  */
 class Dictation(private val scope: CoroutineScope, private val mic: Microphone, private val ask: suspend (String) -> Asked, private val line: (DictationTicket, Long, Int) -> Line, private val to: Writes) {
     private val work = SupervisorJob(scope.coroutineContext[Job]); private val on = CoroutineScope(scope.coroutineContext + work)
-    private var stage = Stage.IDLE; private var isFull = false; private var over = false
+    private var stage = Stage.IDLE; private var isFull = false; private var isOff = false; private var over = false
     private val held = ArrayDeque<ByteArray>()
     /** Places in the sound, in ms since the beginning: where [held] begins, what the service is done with, what the line took. */
     private var base = 0L; private var done = 0L; private var cursor = 0L
@@ -61,7 +63,7 @@ class Dictation(private val scope: CoroutineScope, private val mic: Microphone, 
             over -> Stage.IDLE; !hasMic && stopping.isEmpty() && !begun -> Stage.ASKING; begun && !live -> Stage.LOST; stopping.isNotEmpty() -> Stage.FINISHING
             !live -> Stage.STARTING; paused -> Stage.PAUSED; else -> Stage.LISTENING
         }
-        if (now != stage) { stage = now; to.stands(now, isFull) }
+        val off = stopping.isNotEmpty(); if (now != stage || off != isOff) { stage = now; isOff = off; to.stands(now, isFull, off) }
     }
 
     private fun hearing(text: String) { val sure = sure(draft, text); draft = text; to.live(text, sure) }
@@ -83,9 +85,10 @@ class Dictation(private val scope: CoroutineScope, private val mic: Microphone, 
 
     private suspend fun begin() {
         // The first word may come before the line stands.
-        taking = true; stage = Stage.ASKING; to.stands(stage, false)
-        val why = mic.open(false, ear)
-        if (over) { if (why.isEmpty()) mic.close(); return }
+        taking = true; stage = Stage.ASKING; to.stands(stage, false, false)
+        // Once asked for, it is waited for, whoever gave up meanwhile: else it would stay on and nobody would know.
+        val why = withContext(NonCancellable) { mic.open(false, ear) }
+        if (over) { if (why.isEmpty()) mic.close(ear); return }
         if (why.isNotEmpty()) return finish(why, false)
         hasMic = true; show(); giveUpIn(GIVE_UP_MS); connect()
     }
@@ -100,7 +103,7 @@ class Dictation(private val scope: CoroutineScope, private val mic: Microphone, 
 
     private fun closeMic() {
         tail?.cancel(); taking = false; to.level(0f)
-        if (hasMic) { hasMic = false; mic.close() }
+        if (hasMic) { hasMic = false; mic.close(ear) }
         if (stopping.isNotEmpty() && !stopped) { stopped = true; pump() }
         show()
     }
@@ -182,7 +185,7 @@ class Dictation(private val scope: CoroutineScope, private val mic: Microphone, 
     private fun finish(why: String, began: Boolean, message: String = "") { if (over) return; val left = maxOf(0L, end - done); clean(); to.over(why, left, began, message) }
 
     private fun clean() {
-        over = true; taking = false; if (hasMic) { hasMic = false; mic.close() }
+        over = true; taking = false; if (hasMic) { hasMic = false; mic.close(ear) }
         open?.drop(); open = null; held.clear(); show(); work.cancel()
     }
 

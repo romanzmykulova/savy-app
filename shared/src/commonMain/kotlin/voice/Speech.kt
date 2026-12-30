@@ -18,8 +18,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** A box somebody writes in: the organization's address, and the box's name there. */
-data class Box(val company: String, val place: String)
+/** A box somebody writes in: the organization's address, the box's name there, and the message being changed in it, 0 = a new one. */
+data class Box(val company: String, val place: String, val edit: Int = 0)
 
 /** Dictation as the line under a box shows it. [note] = what ended it or kept it from beginning, once [stage] is IDLE; '' = nothing to say. */
 data class Dictating(
@@ -59,7 +59,7 @@ class Speech(on: CoroutineDispatcher, private val mic: Microphone) {
             Asked(if (a.ok) a.read<DictationTicket>() else null, a.status, a.code, a.message)
         } catch (e: CancellationException) { throw e } catch (_: Exception) { Asked(null) }
 
-        override fun stands(at: Stage, full: Boolean) { if (at == Stage.PAUSED) padded = true; if (at != Stage.IDLE) tell { it.copy(stage = at, full = full) } }
+        override fun stands(at: Stage, full: Boolean, off: Boolean) { if (at == Stage.PAUSED) padded = true; if (at != Stage.IDLE) tell { it.copy(stage = at, full = full, ending = it.ending || off) } }
         override fun live(text: String, sure: Int) { if (text.isNotEmpty()) voice(); tell { it.copy(live = text, sure = sure) } }
         override fun sentence(text: String) { padded = false; if (text.isNotBlank()) { voice(); words.update { it + Spoken(++count, box, text.trim()) } }; tell { it.copy(live = "", sure = 0) } }
         private fun voice() { heardAt = at; ever = true }
@@ -71,9 +71,12 @@ class Speech(on: CoroutineDispatcher, private val mic: Microphone) {
         }
         override fun over(why: String, unheard: Long, began: Boolean, message: String) {
             // The silence put behind the last word when the phone took the microphone was said by nobody.
-            val left = maxOf(0L, unheard - if (padded) Dictation.PAD_MS else 0); val lost = began && left > UNHEARD_MS
-            val note = when { !began -> why; why == "finish" -> if (lost) "unheard" else ""; why == "silence" && !ever -> "unsaid"; else -> why }
-            if (mine) { run = null; loud.value = 0f; now.value = Dictating(box, note = note, message = message, unheard = if (lost) (left / 1000).toInt() else 0) }
+            val left = maxOf(0L, unheard - if (padded) Dictation.PAD_MS else 0); val lost = began && left > UNHEARD_MS; val seconds = if (lost) (left / 1000).toInt() else 0
+            // Of one that another took the place of: said in the line of that one.
+            if (!mine) { if (lost) now.update { it.copy(unheard = it.unheard + seconds) }; ended.complete(!lost); return }
+            val before = now.value.unheard
+            val note = when { !began -> why; why == "finish" -> if (lost || before > 0) "unheard" else ""; why == "silence" && !ever -> "unsaid"; else -> why }
+            run = null; loud.value = 0f; now.value = Dictating(box, note = note, message = message, unheard = before + seconds)
             ended.complete(began && !lost && note != "error" && note != "refused")
         }
     }

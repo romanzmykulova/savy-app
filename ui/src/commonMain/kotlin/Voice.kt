@@ -63,6 +63,7 @@ import im.savy.app.voice.Dictating
 import im.savy.app.voice.Speech
 import im.savy.app.voice.Stage
 import im.savy.app.voice.spaced
+import kotlinx.coroutines.flow.update
 import im.savy.app.words.sentence
 import kotlinx.coroutines.flow.first
 
@@ -79,7 +80,11 @@ fun Written(savy: Savy, boxes: Boxes) {
     LaunchedEffect(speech) {
         speech.spoken.collect { all ->
             val one = all.firstOrNull() ?: return@collect
-            boxes.into[one.box]?.invoke(one.text) ?: savy.spaces.value.firstOrNull { it.now.value.address == one.box.company }?.drafts?.let { d -> val was = d[one.box.place].orEmpty(); d[one.box.place] = was + spaced(was, one.text, "").first }
+            boxes.into[one.box]?.invoke(one.text) ?: savy.spaces.value.firstOrNull { it.now.value.address == one.box.company }?.let { space ->
+                val at = one.box.place; fun behind(was: String) = was + spaced(was, one.text, "").first
+                // A change that was given up takes nothing any more.
+                if (one.box.edit > 0) space.edits.update { all -> all[at]?.takeIf { it.message.id == one.box.edit }?.let { all + (at to it.copy(text = behind(it.text))) } ?: all } else space.drafts[at] = behind(space.drafts[at].orEmpty())
+            }
             speech.taken(one)
         }
     }
@@ -96,6 +101,8 @@ fun viewOf(d: Dictating): String = when (d.stage) {
 }
 private val calm = setOf("asking", "ready", "listening", "quiet", "finishing", "wait", "free")
 
+fun inTheWay(d: Dictating) = viewOf(d).let { it.isNotEmpty() && it !in calm }
+
 /** The ground of something in the way, on a light page and a dark one. */
 @Composable
 fun warning(): Color = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) Color(0xFFFDF0C8) else Color(0x40F5B942).compositeOver(MaterialTheme.colorScheme.background)
@@ -109,7 +116,7 @@ fun DictationLine(d: Dictating, again: () -> Unit, allow: () -> Unit, tell: () -
     val ground by animateColorAsState(if (view in calm) colours.primaryContainer else warning())
     val (act, does) = when (view) { "denied" -> words.settings to allow; "voice_busy" -> words.tell to tell; "full", "lostEnd" -> words.leaveOut to drop; "none", "other", "voice_away", "mute" -> words.again to again; else -> "" to {} }
     // Heard: whether the microphone is on, and what is in the way; not every pause.
-    val told = if (d.runs && view in calm) (if (view == "finishing") words.micOff else words.micOn) else "$lead $say".trim()
+    val told = if (view == "ready" || view == "listening" || view == "quiet") words.micOn else "$lead $say".trim()
     Column(Modifier.fillMaxWidth().background(ground).padding(start = 16.dp, end = 6.dp, top = 7.dp, bottom = if (act.isEmpty()) 7.dp else 0.dp).testTag("dictation")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(lead) }; if (lead.isNotEmpty() && say.isNotEmpty()) append(" "); append(say) }, Modifier.weight(1f).padding(vertical = 3.dp).clearAndSetSemantics { contentDescription = told; liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = colours.onSurface)

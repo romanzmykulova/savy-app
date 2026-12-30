@@ -2,7 +2,11 @@ package im.savy.app
 
 import im.savy.app.voice.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -24,12 +28,12 @@ class DictationTest {
         override fun hangUp() { out.close() }
         override fun drop() { out.close() }
     }
-    private class Mic : Microphone { var ear: Ear? = null; override suspend fun open(talks: Boolean, to: Ear): String { ear = to; return "" }; override fun close() { ear = null } }
+    private class Mic : Microphone { var ear: Ear? = null; override suspend fun open(talks: Boolean, to: Ear): String { ear = to; return "" }; override fun close(of: Ear) { ear = null } }
 
     @Test fun aCutLineLosesAndDoublesNothing() = runTest {
         val service = Service(); val mic = Mic(); val text = ArrayList<String>(); var ended = ""; var lost = -1L
         val d = Dictation(backgroundScope, mic, { service.tickets++; if (service.away) Asked(null) else Asked(DictationTicket("one", "", "")) }, { _, from, n -> Wire(service, from, n).also { service.lines += it } }, object : Writes {
-            override fun stands(at: Stage, full: Boolean) {}
+            override fun stands(at: Stage, full: Boolean, off: Boolean) {}
             override fun live(text: String, sure: Int) {}
             override fun sentence(said: String) { text += said }
             override fun level(loud: Float) {}
@@ -45,6 +49,14 @@ class DictationTest {
         d.stop(); advanceTimeBy(20_000)
         assertEquals(listOf("0-19", "20-39", "40-59", "60-79", "80-99", "100-109"), text); assertEquals("finish" to 0L, ended to lost)
         assertEquals(3, service.lines.size)
+    }
+
+    /** Stopped before the phone gave the microphone: it must not stay on unseen. */
+    @Test fun aLateMicrophoneIsGivenBack() = runTest {
+        var on = false; val slow = object : Microphone { override suspend fun open(talks: Boolean, to: Ear): String { withContext(NonCancellable) { delay(500) }; on = true; currentCoroutineContext().ensureActive(); return "" }; override fun close(of: Ear) { on = false } }
+        val none = object : Writes { override fun stands(at: Stage, full: Boolean, off: Boolean) {}; override fun live(text: String, sure: Int) {}; override fun sentence(text: String) {}; override fun level(loud: Float) {}; override fun over(why: String, unheard: Long, began: Boolean, message: String) {} }
+        val d = Dictation(backgroundScope, slow, { Asked(null) }, { _, _, _ -> error("no line") }, none)
+        d.start(); advanceTimeBy(100); d.stop(); advanceTimeBy(1_000); assertEquals(false, on)
     }
 
     @Test fun whatStandsIsWholeWords() {

@@ -98,13 +98,15 @@ fun Composer(space: Space, room: Int, root: Int, tight: Boolean, among: List<Cal
     var also by rememberSaveable(place) { mutableStateOf(false) }
     val colours = MaterialTheme.colorScheme; val text = value.text; val full = (text.isNotBlank() || files.isNotEmpty() || edit != null && edit.message.files.isNotEmpty()) && !busy
     val focus = remember { FocusRequester() }
-    val speech = LocalSpeech.current?.takeIf { space.dictates.collectAsState().value }; val box = Where(space.now.value.address, place); val heard = speech?.state?.collectAsState()?.value?.takeIf { it.box == box }; val runs = heard?.runs == true
+    val speech = LocalSpeech.current?.takeIf { space.dictates.collectAsState().value }; val box = Where(space.now.value.address, place, edit?.message?.id ?: 0); val heard = speech?.state?.collectAsState()?.value?.takeIf { it.box == box }; val runs = heard?.runs == true
     val level = speech?.level?.collectAsState() ?: remember { mutableStateOf(0f) }; val scope = rememberCoroutineScope(); var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
     val mic = micAsk { may -> if (may) speech?.start(space.site, box) else speech?.refused(box, "denied") }
     LaunchedEffect(edit?.message?.id) { if (edit != null) { delay(80); runCatching { focus.requestFocus() } } }
     fun put(now: TextFieldValue) { value = now; if (edit != null) space.edits.update { all -> all[place]?.let { all + (place to it.copy(text = now.text)) } ?: all } else space.drafts[place] = now.text }
     // Written there while the box was not on the screen.
-    LaunchedEffect(place) { space.drafts[place]?.let { if (edit == null && it != value.text) value = TextFieldValue(it, TextRange(it.length)) } }
+    LaunchedEffect(box) { (if (edit != null) edit.text else space.drafts[place])?.let { if (it != value.text) value = TextFieldValue(it, TextRange(it.length)) } }
+    // Another text stands in this box now: what was said belongs to the one before.
+    LaunchedEffect(box) { speech?.state?.value?.let { if (it.runs && it.box != box && it.box?.company == box.company && it.box?.place == place) speech.stop() } }
     val hear by rememberUpdatedState { said: String -> val at = value.selection.max; val (words, gap) = spaced(value.text.take(at), said, value.text.drop(at)); put(TextFieldValue(value.text.take(at) + words + gap + value.text.drop(at), TextRange(at + words.length))) }
     val boxes = LocalBoxes.current; DisposableEffect(box) { val mine: (String) -> Unit = { hear(it) }; boxes.into[box] = mine; onDispose { if (boxes.into[box] === mine) boxes.into.remove(box) } }
     if (runs) Awake()
@@ -119,7 +121,9 @@ fun Composer(space: Space, room: Int, root: Int, tight: Boolean, among: List<Cal
         if (now != m.md) space.chat.acts.edit(m, now) { space.edits.update { all -> if (place in all) all else all + (place to edit) } }
     }
     val goes by rememberUpdatedState(::go)
-    fun press() { if (runs) scope.launch { if (speech!!.finish() && value.text.isNotBlank()) goes() } else go() }
+    val boxNow by rememberUpdatedState(box); var sends by remember { mutableStateOf(false) }
+    // The last words first; then it goes only if it is still the text that was sent, and once.
+    fun press() { if (!runs) go() else if (!sends) { sends = true; scope.launch { try { if (speech!!.finish() && boxNow == box && (value.text.isNotBlank() || files.isNotEmpty() || edit?.message?.files?.isNotEmpty() == true)) goes() } finally { sends = false } } } }
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
         if (unread) Line(words.leftOut)
         if (offered.isNotEmpty()) Column(Modifier.padding(horizontal = 10.dp).fillMaxWidth().heightIn(max = if (tight) 96.dp else 232.dp).clip(RoundedCornerShape(20.dp)).background(colours.surfaceVariant).verticalScroll(rememberScrollState()).padding(vertical = 4.dp).testTag("calls")) {
@@ -139,13 +143,13 @@ fun Composer(space: Space, room: Int, root: Int, tight: Boolean, among: List<Cal
                 val under = remember(rows, edit?.was, colours) { Named(rows, edit?.was.orEmpty(), colours.onPrimaryContainer) }; val spot = value.selection.max
                 val listens = if (runs && heard != null && heard.stage != Stage.ASKING) remember(under, spot, heard.live, heard.sure, text) { Listening(spot, text.take(spot), heard.live, heard.sure, under, colours.onSurface, colours.onSurfaceVariant.copy(alpha = 0.8f)) } else null
                 BasicTextField(value, { put(it); if (heard != null && !runs && heard.note != "wait") speech.calm() }, Modifier.weight(1f).padding(vertical = 13.dp).focusRequester(focus).testTag("write").then(if (text.isEmpty()) Modifier.semantics { contentDescription = words.write } else Modifier), textStyle = MaterialTheme.typography.bodyLarge.copy(color = colours.onSurface), cursorBrush = SolidColor(colours.primary), maxLines = if (tight) 1 else 6, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences), visualTransformation = listens ?: under, onTextLayout = { laid = it }) { field ->
-                    Box(if (listens == null) Modifier else Modifier.drawBehind { signAt(laid, listens.sign, size.height)?.let { wave(it, level.value, colours.primary) } }) { if (text.isEmpty() && listens == null) Text(words.write, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); field() }
+                    Box(if (listens == null) Modifier else Modifier.drawBehind { if (!heard!!.ending) signAt(laid, listens.sign, size.height)?.let { wave(it, level.value, colours.primary) } }) { if (text.isEmpty() && listens == null) Text(words.write, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); field() }
                 }
                 val hears = runs && heard?.ending == false && !heard.full; if (speech != null) MicButton(hears, level) { if (hears) speech.stop() else mic() }
                 val ready = full || runs && !busy; val ground by animateColorAsState(if (ready) colours.primary else colours.primary.copy(alpha = 0f))
                 Box(Modifier.size(48.dp).clip(CircleShape).clickable(ready, role = Role.Button, onClick = ::press).semantics { contentDescription = if (edit == null) words.send else w.save }.testTag("send").padding(4.dp).clip(CircleShape).background(ground), Alignment.Center) { Sign(if (edit == null) Signs.send else Signs.here, 22.dp, if (ready) colours.onPrimary else colours.onSurfaceVariant) }
             }
-            if (heard != null && !tight) DictationLine(heard, mic, mic, { speech.tellMe(space.site) }, { speech.drop() }, { speech.calm() })
+            if (heard != null && (!tight || inTheWay(heard))) DictationLine(heard, mic, mic, { speech.tellMe(space.site) }, { speech.drop() }, { speech.calm() })
             // A reply can stand in the room too.
             if (root > 0 && edit == null && full && !tight) Row(Modifier.fillMaxWidth().toggleable(also, role = Role.Checkbox) { also = it }.heightIn(min = 44.dp).padding(start = 6.dp, end = 16.dp).testTag("also"), verticalAlignment = Alignment.CenterVertically) { Checkbox(also, null, Modifier.padding(10.dp)); Text(w.also, style = MaterialTheme.typography.bodyMedium) }
         }
