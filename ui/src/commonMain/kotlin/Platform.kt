@@ -11,6 +11,12 @@ import kotlinx.io.files.Path
 /** Asks the phone whether the app may ring; where the phone does not ask any more, its settings open. [then] when the person is back. */
 @Composable expect fun ringAsk(then: () -> Unit): () -> Unit
 
+/** Asks the phone for the microphone, if it did not give it yet; [then] with its answer. Refused for good, its settings open and [then] hears what came of it. */
+@Composable expect fun micAsk(then: (Boolean) -> Unit): () -> Unit
+
+/** The screen stays on while this is drawn. */
+@Composable expect fun Awake()
+
 /** The ways to a file: each opens the phone's own window and copies what was chosen into the app. */
 class Picker(val photos: () -> Unit, val camera: () -> Unit, val files: () -> Unit)
 /** null = this phone cannot choose one yet. [got] false = not all that was chosen could be read. */

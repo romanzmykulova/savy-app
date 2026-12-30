@@ -79,6 +79,9 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
     SavyTheme(company?.about?.colours ?: Colours(), asPhone) {
         val said = wordsOf(Locale.current.language)
         CompositionLocalProvider(LocalWords provides said) {
+            val boxes = remember { Boxes() }; Written(savy, boxes)
+            // The box somebody dictates into was left: the microphone stops, the last words still go there.
+            LaunchedEffect(open, path) { val at = path.substringAfterLast('\n').split('/'); val here = when (at[0]) { "room" -> "${at[1]}/0"; "thread" -> "${at[1]}/${at[2]}"; "new" -> "new"; else -> "" }; savy.speech?.let { s -> val b = s.state.value.box; if (b != null && (b.company != open || b.place != here)) { if (s.state.value.runs) s.stop() else s.calm() } } }
             val toasts = remember { Toasts() }; val which by rememberUpdatedState(open)
             // Whatever the CRM refused is said, wherever the person is by now.
             for (one in spaces) LaunchedEffect(one) { one.chat.acts.refused.collect { why -> toasts.say((if (one === spaces.firstOrNull { it.now.value.address == which }) "" else one.now.value.name + ": ") + why.ifEmpty { said.noAnswerNow }) } }
@@ -91,7 +94,7 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
                 if (page.isNotEmpty() && uri.substringBefore('?') == page.substringBefore('?') && (asks["room"] ?: 0) > 0) led(asks["room"]!!, asks["thread"] ?: 0, asks["message"] ?: 0) else browser.openUri(uri)
             } } }
             Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                CompositionLocalProvider(LocalToasts provides toasts, LocalUriHandler provides links) { Slides(at, now, ::back) { drawn ->
+                CompositionLocalProvider(LocalToasts provides toasts, LocalSpeech provides savy.speech, LocalBoxes provides boxes, LocalUriHandler provides links) { Slides(at, now, ::back) { drawn ->
                     // The page that slides out is drawn as it was, not as what comes.
                     val there = spaces.firstOrNull { it.now.value.address == drawn.company }; val its = there?.now?.collectAsState()?.value
                     val place = drawn.path.substringAfterLast('\n').split('/')

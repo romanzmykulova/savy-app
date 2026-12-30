@@ -63,6 +63,19 @@ import kotlinx.io.files.Path
     return { if (allowed) open() else { asked = SystemClock.elapsedRealtime(); ask.launch(Manifest.permission.POST_NOTIFICATIONS) } }
 }
 
+@Composable actual fun micAsk(then: (Boolean) -> Unit): () -> Unit {
+    val context = LocalContext.current; val back by rememberUpdatedState(then); var asked by remember { mutableLongStateOf(0) }
+    fun has() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { back(has()) }
+    // Refused twice, Android answers for the person at once and shows nothing: then only its settings help.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { may ->
+        if (!may && SystemClock.elapsedRealtime() - asked < 400) runCatching { settings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }.onFailure { back(false) } else back(may)
+    }
+    return { if (has()) back(true) else { asked = SystemClock.elapsedRealtime(); ask.launch(Manifest.permission.RECORD_AUDIO) } }
+}
+
+@Composable actual fun Awake() { val view = androidx.compose.ui.platform.LocalView.current; androidx.compose.runtime.DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } } }
+
 @Composable actual fun picker(into: Path, got: (List<Attached>, Boolean) -> Unit): Picker? {
     val context = LocalContext.current.applicationContext; val scope = rememberCoroutineScope(); val back by rememberUpdatedState(got)
     // The camera may cost the app its process: where the picture goes is kept.

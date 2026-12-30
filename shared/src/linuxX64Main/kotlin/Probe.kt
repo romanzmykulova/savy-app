@@ -10,6 +10,7 @@ import im.savy.app.net.SiteSession
 import im.savy.app.store.Folder
 import im.savy.app.store.Vault
 import im.savy.app.voice.FromVoice
+import im.savy.app.voice.ToVoice
 import im.savy.app.voice.VoiceLine
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.refTo
@@ -108,7 +109,7 @@ private suspend fun call(site: Site, pcm: ByteArray) {
         val call = site.post("voice/calls")
         if (!call.ok) fail("no call: ${call.status} ${call.code}")
         val ticket = call.data!!.jsonObject
-        val line = VoiceLine(site, ticket.getValue("url").jsonPrimitive.content, ticket.getValue("ticket").jsonPrimitive.content)
+        val line = VoiceLine(site, ticket.getValue("url").jsonPrimitive.content, ToVoice.hello(ticket.getValue("ticket").jsonPrimitive.content))
         var soundOfAnswer = 0; var heard = false; var answered = false; var spokenAt = 0L
         val whole = withTimeoutOrNull(90_000) {
             val mouth = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {

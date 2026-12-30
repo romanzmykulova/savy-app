@@ -20,6 +20,8 @@ import im.savy.app.push.Notices
 import im.savy.app.push.SendJob
 import im.savy.app.store.Folder
 import im.savy.app.store.Vault
+import im.savy.app.voice.AndroidMicrophone
+import im.savy.app.voice.Microphone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.io.files.Path
 import java.io.File
@@ -55,6 +57,7 @@ class AndroidPhone(private val context: Context) : Phone {
         true
     } catch (_: ActivityNotFoundException) { false }
 
+    override val microphone: Microphone = AndroidMicrophone(context)
     override val bell: Bell = AndroidBell(context)
     override val build get() = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt()
 

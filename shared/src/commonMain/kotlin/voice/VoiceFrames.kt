@@ -12,11 +12,14 @@ import kotlinx.serialization.json.put
 
 /** What the voice service says; the words stand in the CRM's contract of the socket, version 1. */
 sealed interface FromVoice {
-    @Serializable data class Ready(@SerialName("call_id") val callId: Long, @SerialName("conversation_id") val conversationId: Long, val rate: Int, val resumed: Boolean = false) : FromVoice
+    @Serializable data class Ready(@SerialName("call_id") val callId: Long = 0, @SerialName("conversation_id") val conversationId: Long = 0, val rate: Int = 0, val resumed: Boolean = false, /** Of a dictation. */ @SerialName("longest_ms") val longest: Long = 0, @SerialName("silence_ms") val silence: Long = 0) : FromVoice
     /** `listening`, `thinking` or `speaking`. */
     @Serializable data class State(val s: String) : FromVoice
     /** The sentence still being spoken; empty = nothing came of it. */
     @Serializable data class Hearing(val text: String = "") : FromVoice
+    /** Of a dictation: a finished sentence for good, [n] counts them from 1. Every sound before [done] is dealt with. */
+    @Serializable data class Sentence(val n: Int, val text: String = "", @SerialName("done_ms") val done: Long = 0) : FromVoice
+    @Serializable data class Done(@SerialName("done_ms") val done: Long = 0) : FromVoice
     @Serializable data class Heard(val text: String, @SerialName("message_id") val messageId: Long? = null) : FromVoice
     /** One sentence of the answer [id]; its sound follows. */
     @Serializable data class Say(val id: Long, val text: String, val kind: String = "answer") : FromVoice
@@ -38,6 +41,8 @@ fun voiceFrame(text: String): FromVoice? = runCatching {
         "ready" -> lenient.decodeFromJsonElement<FromVoice.Ready>(o)
         "state" -> lenient.decodeFromJsonElement<FromVoice.State>(o)
         "hearing" -> lenient.decodeFromJsonElement<FromVoice.Hearing>(o)
+        "sentence" -> lenient.decodeFromJsonElement<FromVoice.Sentence>(o)
+        "done" -> lenient.decodeFromJsonElement<FromVoice.Done>(o)
         "heard" -> lenient.decodeFromJsonElement<FromVoice.Heard>(o)
         "say" -> lenient.decodeFromJsonElement<FromVoice.Say>(o)
         "ask" -> lenient.decodeFromJsonElement<FromVoice.Ask>(o)
@@ -59,6 +64,9 @@ fun voiceSound(frame: ByteArray): FromVoice.Sound? {
 
 object ToVoice {
     fun hello(ticket: String) = frame("hello") { put("v", 1); put("ticket", ticket) }
+    /** Of a dictation: the sound begins at [from], sentence [n] was the last one that came. */
+    fun hello(ticket: String, from: Long, n: Int) = frame("hello") { put("v", 1); put("ticket", ticket); put("from_ms", from); put("n", n) }
+    fun finish() = frame("finish") {}
     fun mute(on: Boolean) = frame("mute") { put("on", on) }
     fun stop() = frame("stop") {}
     fun bye() = frame("bye") {}

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -29,17 +30,21 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -53,6 +58,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +72,9 @@ import androidx.compose.ui.unit.dp
 import im.savy.app.Space
 import im.savy.app.rooms.Attached
 import im.savy.app.ui.LocalWords
+import im.savy.app.voice.Box as Where
+import im.savy.app.voice.Stage
+import im.savy.app.voice.spaced
 import im.savy.app.words.Callable
 import im.savy.app.words.among
 import im.savy.app.words.named
@@ -76,6 +85,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** The box to write in, docked above the keyboard. What was begun stays with its room, and so does a message being changed. [room] 0 = a new one, [among] = whom it can call then, [keeps] = the words stay until the page is left. */
 @Composable
@@ -88,18 +98,28 @@ fun Composer(space: Space, room: Int, root: Int, tight: Boolean, among: List<Cal
     var also by rememberSaveable(place) { mutableStateOf(false) }
     val colours = MaterialTheme.colorScheme; val text = value.text; val full = (text.isNotBlank() || files.isNotEmpty() || edit != null && edit.message.files.isNotEmpty()) && !busy
     val focus = remember { FocusRequester() }
+    val speech = LocalSpeech.current?.takeIf { space.dictates.collectAsState().value }; val box = Where(space.now.value.address, place); val heard = speech?.state?.collectAsState()?.value?.takeIf { it.box == box }; val runs = heard?.runs == true
+    val level = speech?.level?.collectAsState() ?: remember { mutableStateOf(0f) }; val scope = rememberCoroutineScope(); var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val mic = micAsk { may -> if (may) speech?.start(space.site, box) else speech?.refused(box, "denied") }
     LaunchedEffect(edit?.message?.id) { if (edit != null) { delay(80); runCatching { focus.requestFocus() } } }
     fun put(now: TextFieldValue) { value = now; if (edit != null) space.edits.update { all -> all[place]?.let { all + (place to it.copy(text = now.text)) } ?: all } else space.drafts[place] = now.text }
+    // Written there while the box was not on the screen.
+    LaunchedEffect(place) { space.drafts[place]?.let { if (edit == null && it != value.text) value = TextFieldValue(it, TextRange(it.length)) } }
+    val hear by rememberUpdatedState { said: String -> val at = value.selection.max; val (words, gap) = spaced(value.text.take(at), said, value.text.drop(at)); put(TextFieldValue(value.text.take(at) + words + gap + value.text.drop(at), TextRange(at + words.length))) }
+    val boxes = LocalBoxes.current; DisposableEffect(box) { val mine: (String) -> Unit = { hear(it) }; boxes.into[box] = mine; onDispose { if (boxes.into[box] === mine) boxes.into.remove(box) } }
+    if (runs) Awake()
     // Somebody is being named: from the @ on, until a whole name stands there.
     val typed = if (value.selection.collapsed) naming(text, value.selection.start) else null
     val from = typed?.let { value.selection.start - it.length - 1 } ?: -1
     val offered = if (typed == null || named(text, rows, edit?.was.orEmpty()).any { it.first.first == from && value.selection.start > it.first.last + 1 }) emptyList() else among(rows, typed).sortedBy { if (it.id == 0 && typed.isNotEmpty()) 1 else 0 }.take(30)
     fun call(whom: Callable) { val name = whom.said(rows) + " "; put(TextFieldValue(text.take(from) + name + text.drop(value.selection.start), TextRange(from + name.length))) }
     fun go() {
-        if (edit == null) { send(stored(text.trim(), rows), space.attached.take(place), also && root > 0); if (keeps) return; value = TextFieldValue(""); also = false; space.drafts.remove(place); return }
+        val text = value.text; if (edit == null) { send(stored(text.trim(), rows), space.attached.take(place), also && root > 0); if (keeps) return; value = TextFieldValue(""); also = false; space.drafts.remove(place); return }
         val m = edit.message; val now = stored(text.trim(), rows, edit.was); space.edits.update { it - place }
         if (now != m.md) space.chat.acts.edit(m, now) { space.edits.update { all -> if (place in all) all else all + (place to edit) } }
     }
+    val goes by rememberUpdatedState(::go)
+    fun press() { if (runs) scope.launch { if (speech!!.finish() && value.text.isNotBlank()) goes() } else go() }
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
         if (unread) Line(words.leftOut)
         if (offered.isNotEmpty()) Column(Modifier.padding(horizontal = 10.dp).fillMaxWidth().heightIn(max = if (tight) 96.dp else 232.dp).clip(RoundedCornerShape(20.dp)).background(colours.surfaceVariant).verticalScroll(rememberScrollState()).padding(vertical = 4.dp).testTag("calls")) {
@@ -116,12 +136,16 @@ fun Composer(space: Space, room: Int, root: Int, tight: Boolean, among: List<Cal
             if (files.isNotEmpty() && !tight) ChosenOnes(files) { space.attached.drop(place, it) }
             Row(Modifier.fillMaxWidth().padding(2.dp), verticalAlignment = Alignment.Bottom) {
                 if (ways != null && !tight && edit == null) Clip(ways) else Box(Modifier.width(14.dp))
-                BasicTextField(value, ::put, Modifier.weight(1f).padding(vertical = 13.dp).focusRequester(focus).testTag("write").then(if (text.isEmpty()) Modifier.semantics { contentDescription = words.write } else Modifier), textStyle = MaterialTheme.typography.bodyLarge.copy(color = colours.onSurface), cursorBrush = SolidColor(colours.primary), maxLines = if (tight) 1 else 6, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences), visualTransformation = remember(rows, edit?.was, colours) { Named(rows, edit?.was.orEmpty(), colours.onPrimaryContainer) }) { field ->
-                    Box { if (text.isEmpty()) Text(words.write, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); field() }
+                val under = remember(rows, edit?.was, colours) { Named(rows, edit?.was.orEmpty(), colours.onPrimaryContainer) }; val spot = value.selection.max
+                val listens = if (runs && heard != null && heard.stage != Stage.ASKING) remember(under, spot, heard.live, heard.sure, text) { Listening(spot, text.take(spot), heard.live, heard.sure, under, colours.onSurface, colours.onSurfaceVariant.copy(alpha = 0.8f)) } else null
+                BasicTextField(value, { put(it); if (heard != null && !runs && heard.note != "wait") speech.calm() }, Modifier.weight(1f).padding(vertical = 13.dp).focusRequester(focus).testTag("write").then(if (text.isEmpty()) Modifier.semantics { contentDescription = words.write } else Modifier), textStyle = MaterialTheme.typography.bodyLarge.copy(color = colours.onSurface), cursorBrush = SolidColor(colours.primary), maxLines = if (tight) 1 else 6, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences), visualTransformation = listens ?: under, onTextLayout = { laid = it }) { field ->
+                    Box(if (listens == null) Modifier else Modifier.drawBehind { signAt(laid, listens.sign, size.height)?.let { wave(it, level.value, colours.primary) } }) { if (text.isEmpty() && listens == null) Text(words.write, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis); field() }
                 }
-                val ground by animateColorAsState(if (full) colours.primary else colours.primary.copy(alpha = 0f))
-                Box(Modifier.size(48.dp).clip(CircleShape).clickable(full, role = Role.Button, onClick = ::go).semantics { contentDescription = if (edit == null) words.send else w.save }.testTag("send").padding(4.dp).clip(CircleShape).background(ground), Alignment.Center) { Sign(if (edit == null) Signs.send else Signs.here, 22.dp, if (full) colours.onPrimary else colours.onSurfaceVariant) }
+                val hears = runs && heard?.ending == false && !heard.full; if (speech != null) MicButton(hears, level) { if (hears) speech.stop() else mic() }
+                val ready = full || runs && !busy; val ground by animateColorAsState(if (ready) colours.primary else colours.primary.copy(alpha = 0f))
+                Box(Modifier.size(48.dp).clip(CircleShape).clickable(ready, role = Role.Button, onClick = ::press).semantics { contentDescription = if (edit == null) words.send else w.save }.testTag("send").padding(4.dp).clip(CircleShape).background(ground), Alignment.Center) { Sign(if (edit == null) Signs.send else Signs.here, 22.dp, if (ready) colours.onPrimary else colours.onSurfaceVariant) }
             }
+            if (heard != null && !tight) DictationLine(heard, mic, mic, { speech.tellMe(space.site) }, { speech.drop() }, { speech.calm() })
             // A reply can stand in the room too.
             if (root > 0 && edit == null && full && !tight) Row(Modifier.fillMaxWidth().toggleable(also, role = Role.Checkbox) { also = it }.heightIn(min = 44.dp).padding(start = 6.dp, end = 16.dp).testTag("also"), verticalAlignment = Alignment.CenterVertically) { Checkbox(also, null, Modifier.padding(10.dp)); Text(w.also, style = MaterialTheme.typography.bodyMedium) }
         }

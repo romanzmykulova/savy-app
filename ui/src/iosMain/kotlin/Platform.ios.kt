@@ -20,6 +20,8 @@ import org.jetbrains.skia.svg.SVGLength
 
 // Ringing comes with Apple's account, choosing files with the first round on a simulator.
 @Composable actual fun ringAsk(then: () -> Unit): () -> Unit = {}
+@Composable actual fun micAsk(then: (Boolean) -> Unit): () -> Unit = { then(false) }
+@Composable actual fun Awake() {}
 @Composable actual fun picker(into: Path, got: (List<Attached>, Boolean) -> Unit): Picker? = null
 actual fun drawn(path: String, most: Int): ImageBitmap? = runCatching {
     val bytes = SystemFileSystem.source(Path(path)).buffered().use { it.readByteArray() }

@@ -30,6 +30,9 @@ import im.savy.app.rooms.FileOf
 import im.savy.app.rooms.TeamChat
 import im.savy.app.store.Folder
 import im.savy.app.store.Vault
+import im.savy.app.voice.DictationBoot
+import im.savy.app.voice.Microphone
+import im.savy.app.voice.Speech
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +66,8 @@ interface Phone {
     val name: String
     /** Opens a page in the phone's browser, over the app; false = there is none. */
     fun browse(url: String): Boolean
+    /** What the phone hears with; null = the app cannot listen here yet. */
+    val microphone: Microphone? get() = null
     /** What rings. */
     val bell: Bell get() = Bell.None
     /** The number of this version; 0 = whoever holds it gets its versions elsewhere. */
@@ -89,6 +94,9 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     /** A message being changed, by its place: it waits there while the person is elsewhere. [text] as the box has it, [was] = whom it named. */
     data class Editing(val message: im.savy.app.rooms.Message, val text: String, val was: List<im.savy.app.words.Callable>)
     val edits = MutableStateFlow<Map<String, Editing>>(emptyMap())
+    private val takesVoice = MutableStateFlow(false)
+    /** May the person dictate there, and can the service take it now? Else nothing of it is drawn. */
+    val dictates: StateFlow<Boolean> = takesVoice
     internal val company = MutableStateFlow(first)
     val now: StateFlow<Company> = company
 
@@ -98,6 +106,7 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
             site.get("app/me").read<About>()?.let { about -> faceless.value = emptySet(); company.update { it.copy(about = about, name = about.site.name.ifEmpty { it.name }, logo = if (about.site.name.isEmpty()) it.logo else about.site.logo) } }
             val today = Clock.System.now().epochSeconds / 86_400
             ring()
+            if (phone.microphone != null) site.get("voice/dictations").let { a -> if (a.ok) takesVoice.value = a.read<DictationBoot>()?.offered == true else if (a.status == 404) takesVoice.value = false }
             if (files.load<Long>(RENEWED) != today && site.post("app/renew").ok) { files.save(RENEWED) { today }; tidy() }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* as it was; asked again at the next return */ }
     }
@@ -226,6 +235,8 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     @Serializable private data class Away(val attempt: Attempt, val name: String, val logo: String = "")
 
     private val scope = CoroutineScope(SupervisorJob() + on)
+    /** null = this phone cannot listen. */
+    val speech: Speech? = phone.microphone?.let { Speech(on, it) }
     private val one = Mutex()
     private val all = MutableStateFlow<List<Space>>(emptyList())
     val spaces: StateFlow<List<Space>> = all
@@ -268,6 +279,8 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     /** The app came before somebody's eyes, or left them. */
     fun seen(on: Boolean) {
         eyes.value = on
+        // A phone in the pocket writes nothing down: the last words still come.
+        if (!on) speech?.stop()
         all.value.forEach { it.chat.seen(on && it.site.session != null) }
         if (on) { all.value.forEach { space -> space.scope.launch { space.ask() } }; scope.launch { look() } }
         else if (all.value.any { it.chat.queue.goes }) phone.sendLater()
