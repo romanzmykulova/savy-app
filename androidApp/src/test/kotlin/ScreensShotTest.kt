@@ -96,6 +96,20 @@ class ScreensShotTest {
     @Test fun runDark() = run("dark", "dark")
     @Test fun runLarge() = run("large", "light", 2f)
 
+    /** What only an AI colleague brings: whose access, a set time, its work and what came of it. */
+    @Test fun work() {
+        val savy = savy("light"); val at = savy.spaces.value.first().outbox.parent!!.toString()
+        File(at, "room-1.json").writeText("""{"seq":99,"readTo":99,"messages":[
+            {"id":1,"room":1,"author":3,"ai":true,"routine":{"id":1,"weekdays":[1,2,3,4,5],"at":"08:00"},"md":"Two offers wait for an answer.","at":"2026-12-27T08:00:00Z","seq":1},
+            {"id":2,"room":1,"author":1,"md":"@[Ada](user:3) compare the three vans, please","at":"2026-12-27T08:10:00Z","seq":2,"reactions":[{"emoji":"👀","count":1,"names":["Ada"]}],"jobs":[{"id":7,"agent":3,"state":"works","title":"Compare three vans","for":1,"done":1,"all":3,"steps":[{"title":"Find the prices","state":"done","notes":["Two of three found"]},{"title":"Compare them","state":"now"},{"title":"Write it up","state":"next"}],"can":{"stop":true}}]},
+            {"id":3,"room":1,"author":3,"ai":true,"for":2,"about":{"job":7,"title":"Compare three vans","message":2},"md":"Which one may cost more than 900?","at":"2026-12-27T08:20:00Z","seq":3,"tasks":[{"id":5,"title":"Order the van","status_label":"In progress"}],"pinned":{"by":2,"at":"2026-12-27T08:21:00Z"},"saved":{"id":4,"until":"2036-12-30T08:00:00Z"}},
+            {"id":4,"room":1,"root":2,"in_room":true,"author":2,"md":"The blue one","at":"2026-12-27T08:22:00Z","seq":4}]}""")
+        File(at, "unsent.json").writeText("[]"); File(at, "attached.json").writeText("{}")
+        val rooms = File(at, "rooms.json"); rooms.writeText(rooms.readText().replace(""""people_count":6,""", """"people_count":6,"pins":1,"ai":{"ids":[3]},"""))
+        rule.setContent { SavyApp(savy("light", at)) }; rule.onNodeWithText("🔥 Harvest").performClick(); rule.waitForIdle(); Thread.sleep(400); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/work-closed.png")
+        rule.onNodeWithTag("messages").performScrollToNode(androidx.compose.ui.test.hasTestTag("job")); rule.onNodeWithTag("job").performClick(); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/work.png")
+    }
+
     @Test fun mixed() = walk("mixed", "mixed")
     @Test fun light() = walk("light", "light")
     @Test fun dark() = walk("dark", "dark")

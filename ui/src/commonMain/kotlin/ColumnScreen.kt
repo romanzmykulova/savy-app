@@ -1,7 +1,14 @@
 package im.savy.app.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,7 +18,9 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -21,16 +30,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,11 +53,22 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import im.savy.app.Savy
@@ -54,11 +77,16 @@ import im.savy.app.account.Company
 import im.savy.app.rooms.Column as Messages
 import im.savy.app.rooms.Message
 import im.savy.app.rooms.Unsent
+import im.savy.app.rooms.Writer
+import im.savy.app.ui.LocalWords
+import im.savy.app.words.forBox
 import im.savy.app.words.local
 import im.savy.app.words.read
 import im.savy.app.words.sentence
+import io.ktor.client.request.get
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 
@@ -71,9 +99,14 @@ private sealed interface Shown {
     data class Waits(val message: Unsent) : Shown { override val key get() = "u${message.key}" }
     data class Day(val date: LocalDate) : Shown { override val key get() = "d$date" }
     data object Fresh : Shown { override val key get() = "new" }
+    /** AI colleagues whose 👀 stands on a message here. */
+    data class Answers(val names: String) : Shown { override val key get() = "answers" }
 }
 
-private fun shown(messages: List<Message>, unsent: List<Unsent>, freshAfter: Int, me: Int): List<Shown> {
+/** Whose access an AI colleague spoke with: another person's, nobody's or a routine's stands under a head of its own. */
+private fun access(m: Message) = if (m.routine != null) -m.routine!!.id else if (m.unasked) -1_000_000_000 else m.whose
+
+private fun shown(messages: List<Message>, unsent: List<Unsent>, freshAfter: Int, me: Int, answers: String): List<Shown> {
     val out = ArrayList<Shown>(); var day: LocalDate? = null; var before: Message? = null; var said = freshAfter <= 0
     // A deleted one is told of only while something stands under it, as on the web.
     for (m in messages.filter { !it.deleted || (it.replies?.count ?: 0) > 0 }) {
@@ -82,30 +115,37 @@ private fun shown(messages: List<Message>, unsent: List<Unsent>, freshAfter: Int
         if (newDay) { out += Shown.Day(today); day = today }
         val first = !said && m.id > freshAfter && m.author != me
         if (first) { out += Shown.Fresh; said = true }
-        val close = before?.let { b -> b.author == m.author && b.kind == m.kind && b.byAi == m.byAi && at != null && local(b.at)?.let { (at.date == it.date) && at.time.toSecondOfDay() - it.time.toSecondOfDay() < 300 } == true } == true
+        val close = before?.let { b -> b.author == m.author && b.kind == m.kind && b.byAi == m.byAi && access(b) == access(m) && (b.root > 0) == (m.root > 0) && m.about == null && at != null && local(b.at)?.let { (at.date == it.date) && at.time.toSecondOfDay() - it.time.toSecondOfDay() < 300 } == true } == true
         if (!(newDay || first || !close)) (out.lastOrNull() as? Shown.Said)?.let { out[out.lastIndex] = it.copy(ends = false) }
         out += Shown.Said(m, newDay || first || !close); before = m
     }
     val there = messages.mapNotNullTo(HashSet()) { it.key.ifEmpty { null } }
     unsent.filter { it.key !in there }.forEach { out += Shown.Waits(it) }
+    if (answers.isNotEmpty()) out += Shown.Answers(answers)
     return out.asReversed()
 }
 
 /** A room ([root] 0) or a thread of it. [on] = the page the person is on: only there anything counts as read. */
 @Composable
-fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: Int, on: Boolean, back: () -> Unit, thread: (Int) -> Unit) {
+fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: Int, on: Boolean, seek: Int, found: () -> Unit, back: () -> Unit, thread: (Int) -> Unit, go: (Int, Int, Int) -> Unit, page: (String) -> Unit) {
     val words = LocalWords.current; val chat = space.chat; val scope = rememberCoroutineScope()
     val list by chat.list.collectAsState(); val columns by chat.columns.collectAsState(); val unsent by chat.queue.waiting.collectAsState(); val offline by chat.offline.collectAsState(); val seen by savy.isSeen.collectAsState()
-    val about = list.rooms.firstOrNull { it.id == room }; val column = columns[room to root] ?: Messages(room, root)
+    val w = words.rooms; val say = LocalToasts.current; val guests by chat.guests.collectAsState(); val away by chat.acts.away.collectAsState(); val notes by chat.notes.collectAsState()
+    val about = list.rooms.firstOrNull { it.id == room } ?: guests[room]; val column = columns[room to root] ?: Messages(room, root)
     val me = company.about.person.id
     // Where the new ones begin stands still while the room is open.
     var freshAfter by rememberSaveable { mutableIntStateOf(-1) }
     if (freshAfter < 0 && column.fresh) freshAfter = column.readTo
-    val shown = remember(column.messages, unsent, freshAfter, me) { shown(column.messages, unsent.filter { it.room == room && it.root == root }, freshAfter, me) }
+    // Their eyes on a message say that they answer; in the room only while its thread is closed, for the answer comes there.
+    val answers = remember(column.messages, about?.colleagues, list.people) {
+        val ai = about?.colleagues?.ids.orEmpty().mapNotNull { list.people[it]?.name }
+        if (ai.isEmpty()) "" else column.messages.filter { !it.deleted && (root > 0 || it.root == 0) }.flatMap { m -> m.reactions.filter { it.emoji == "👀" }.flatMap { it.names } }.filter { it in ai }.distinct().joinToString(", ")
+    }
+    val shown = remember(column.messages, column.moreAfter, away, unsent, freshAfter, me, answers) { shown(if (away.isEmpty()) column.messages else column.messages.filter { it.id !in away }, if (column.moreAfter) emptyList() else unsent.filter { it.room == room && (it.root == root || root == 0 && it.also) }, freshAfter, me, if (column.moreAfter || answers.isEmpty()) "" else w.answering(answers)) }
     val at = rememberLazyListState()
     // The newest row is out of sight: nothing counts as read, and an arrow leads there. The arrow waits a moment, for a new message is on its way into sight.
     val below by remember { derivedStateOf { at.firstVisibleItemIndex > 0 } }; var arrow by remember { mutableStateOf(false) }
-    LaunchedEffect(below) { if (below) delay(200); arrow = below }
+    LaunchedEffect(below, column.moreAfter) { if (below) delay(200); arrow = below || column.moreAfter }
     val newest = shown.firstOrNull()?.key
     // One's own message may be here before what others wrote just before it: only what the column has reached counts as seen.
     val lastId = column.messages.lastOrNull { it.seq <= column.seq }?.id ?: 0; val stuck by chat.queue.stuck.collectAsState()
@@ -170,15 +210,38 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         placed = true
     }
     // A new one comes into sight for whoever reads the end; whoever reads further up is left alone.
-    LaunchedEffect(newest) { if (placed && follows) at.scrollToItem(0) }
-    LaunchedEffect(lastId, below, seen, on, column.fresh, offline, placed, settled) { if (on && placed && settled && seen && column.fresh && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
+    LaunchedEffect(newest) { if (placed && follows && !column.moreAfter) at.scrollToItem(0) }
+    LaunchedEffect(lastId, below, seen, on, column.fresh, offline, placed, settled) { if (on && placed && settled && seen && column.fresh && !column.moreAfter && !below && !offline && lastId > 0) chat.read(room, root, lastId) }
     val top by remember { derivedStateOf { (at.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= at.layoutInfo.totalItemsCount - 8 } }
     LaunchedEffect(top, column.moreBefore, column.messages.firstOrNull()?.id, column.fresh, offline) { if (top && column.moreBefore && column.fresh) chat.older(room, root) }
 
-    var asked by remember { mutableStateOf<Message?>(null) }; val open by rememberUpdatedState(thread)
-    val reacts = about?.can?.write == true && about.inside
-    val told = remember(space, list.people, me, reacts, root) { Talk(space, list.people, me, reacts, if (root == 0) ({ open(it) }) else null) { asked = it } }
-    asked?.let { m -> Asked(told, column.messages.firstOrNull { it.id == m.id } ?: m) { asked = null } }
+    val near by remember { derivedStateOf { at.firstVisibleItemIndex <= 4 } }
+    LaunchedEffect(near, column.moreAfter, column.messages.lastOrNull()?.id, offline) { if (near && column.moreAfter && placed) chat.newer(room) }
+    // Led here to one message: it comes into the upper part of the screen and is lit for a moment.
+    var lit by remember { mutableIntStateOf(0) }; val find by rememberUpdatedState(found)
+    LaunchedEffect(seek, on, placed, column.fresh, offline) {
+        if (seek == 0 || !on || !placed || !column.fresh) return@LaunchedEffect
+        settled = true; touched = true; follows = false
+        val there = chat.reach(room, root, seek); withFrameNanos {}; withFrameNanos {}
+        val line = shownNow.indexOfFirst { it is Shown.Said && it.message.id == seek }
+        if (!there || line < 0) { find(); say.say(w.notHere); return@LaunchedEffect }
+        at.scrollToItem(line, -at.layoutInfo.viewportSize.height / 2); lit = seek; follows = at.firstVisibleItemIndex == 0 && !chat.columns.value[room to root].let { it?.moreAfter == true }; find()
+    }
+    LaunchedEffect(lit) { if (lit > 0) { delay(1_800); lit = 0 } }
+    LaunchedEffect(room, column.fresh) { if (column.fresh) chat.doors.callable(room) }
+
+    val where = "$room/$root"
+    var asked by remember { mutableStateOf<Message?>(null) }; val open by rememberUpdatedState(thread); val lead by rememberUpdatedState(go); val said by rememberUpdatedState(column.messages); val jobs = remember { mutableStateMapOf<Int, Boolean>() }
+    val told = remember(space, list.people, me, about?.can, about?.inside, root) { Talk(space, list.people, me, about, root, if (root == 0) ({ open(it) }) else null, { asked = it }, { r, t, m -> lead(r, t, m) }, jobs) { said } }
+    asked?.let { m -> Asked(told, column.messages.firstOrNull { it.id == m.id } ?: m, list.me.page, edit = { one ->
+        val (text, was) = forBox(one.md, chat.doors.calls.value[room].orEmpty()); space.edits.update { it + (where to Space.Editing(one, text, was)) }
+    }, unread = { one ->
+        val line = freshAfter; val was = chat.unreadFrom(room, root, one.id); freshAfter = chat.columns.value[room to root]?.readTo ?: (one.id - 1)
+        say.say(w.unreadNow, w.undo) { chat.readAgain(room, root, was); freshAfter = line }
+    }, task = { page("task/$room/${it.id}") }) { asked = null } }
+    // A summary is offered where there is enough to sum up, and only when somebody can write it.
+    val much = if (root > 0) column.messages.count { it.id != root && !it.deleted } >= 20 else freshAfter > 0 && column.messages.count { it.id > freshAfter && it.author != me && it.kind != "event" } >= 20
+    var writer by remember { mutableStateOf<Writer?>(null) }; LaunchedEffect(much, column.fresh) { if (much && column.fresh) writer = chat.doors.writer() }
 
     // Held sideways with the keyboard up there is room for the talk and the box alone.
     val density = LocalDensity.current; val room4all = with(density) { (LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density)).toDp() }
@@ -191,24 +254,36 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
             else LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("messages"), at, PaddingValues(horizontal = 12.dp, vertical = 12.dp), reverseLayout = true) {
                 items(shown, { it.key }, { it::class }) { one ->
                     when (one) {
-                        is Shown.Said -> if (one.message.kind == "event") Event(sentence(one.message.html)) else Said(told, one.message, one.headed, one.ends)
+                        is Shown.Said -> if (one.message.kind == "event") Event(sentence(one.message.html)) else Said(told, one.message, one.headed, one.ends, lit == one.message.id, notes[one.message.id].orEmpty())
                         is Shown.Waits -> Waits(one.message, one.message.key in stuck, { chat.queue.again(one.message.key) }, { chat.queue.drop(one.message.key) })
                         is Shown.Day -> Day(dayOf(one.date, words))
                         Shown.Fresh -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
                             Text(words.fresh, Modifier.padding(horizontal = 10.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge)
+                            if (writer != null && much && root == 0) TextButton({ page("sum/$room/0/$freshAfter") }, Modifier.testTag("sum")) { Sign(Signs.spark, 18.dp); Text(w.sumRoom, Modifier.padding(start = 6.dp)) }
                             HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
                         }
+                        is Shown.Answers -> Row(Modifier.fillMaxWidth().padding(start = 45.dp, top = 10.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.testTag("answers"), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Dots(); Text(one.names, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
-            if (arrow) SmallFloatingActionButton({ follows = true; settled = true; scope.launch { at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Sign(Signs.down) }
+            if (arrow) SmallFloatingActionButton({ follows = true; settled = true; scope.launch { chat.toEnd(room); withFrameNanos {}; at.scrollToItem(0) } }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).semantics { contentDescription = words.newest }, shape = CircleShape, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Sign(Signs.down) }
         }
-        if (about?.can?.write == false) Text(words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Composer(space, "$room/$root", tight) { text, files -> follows = true; settled = true; chat.send(room, root, text, files) }
+        if (about != null && about.can.write && !about.inside) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) { Text(w.notInside, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium); TextButton({ scope.launch { chat.doors.join(room) } }, Modifier.testTag("join")) { Text(w.join) } }
+        if (about?.can?.write == false) Text(if (about.archived && about.last != null || room in guests) w.isArchived else words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Composer(space, room, root, tight) { text, files, also ->
+            follows = true; settled = true; chat.send(room, root, text, files, also)
+            if (column.moreAfter) scope.launch { chat.toEnd(room); withFrameNanos {}; at.scrollToItem(0) }
+        }
     }
     Page({
         Bar(if (root > 0) words.thread else about?.title.orEmpty(), if (root > 0) about?.title.orEmpty() else about?.let { if (it.direct && it.people <= 2) "" else words.people(it.people) }.orEmpty(), back,
+            titlePress = if (root == 0 && about != null && column.fresh) ({ page("about/$room") }) else null, titleSaid = w.about(about?.title.orEmpty()),
+            end = {
+                if (root == 0 && (about?.pins ?: 0) > 0) Pinned(about!!.pins, w.nPins(about.pins)) { page("pins/$room") }
+                if (root > 0 && (writer != null && much || column.memory != null)) Tap(Signs.spark, w.sumThread, Modifier.testTag("sum")) { page("sum/$room/$root/0") }
+                if (root > 0 && column.fresh) Tap(if (column.muted) Signs.silent else Signs.bell, if (column.muted) w.unmuteThread else w.muteThread, Modifier.testTag("mute")) { val to = !column.muted; scope.launch { if (chat.doors.muteThread(room, root, to)) say.say(if (to) w.threadMuted else w.threadUnmuted) } }
+            },
             start = { if (root == 0 && about != null) Box(Modifier.padding(end = 11.dp)) { RoomFace(about, list.people, 38.dp) } })
     }, tight, talk)
 }
@@ -218,3 +293,14 @@ private fun dayOf(date: LocalDate, words: Words): String {
     return when (today.toEpochDays() - date.toEpochDays()) { 0L -> words.today; 1L -> words.yesterday; else -> words.date(date.day, date.month.ordinal + 1, date.year) }
 }
 
+
+/** The sign of the pinned ones with their number, in the bar. */
+@Composable
+private fun Pinned(n: Int, said: String, press: () -> Unit) = Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = press).heightIn(min = 48.dp).padding(horizontal = 10.dp).testTag("pins").clearAndSetSemantics { contentDescription = said; role = Role.Button; onClick { press(); true } }, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) { Sign(Signs.pin, 20.dp); Text("$n", style = MaterialTheme.typography.labelLarge) }
+
+/** Somebody is at it. Drawn, not composed anew for each picture. */
+@Composable
+private fun Dots() {
+    val beat = rememberInfiniteTransition(); val at by beat.animateFloat(0f, 3f, infiniteRepeatable(tween(1_200, easing = LinearEasing))); val ink = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(26.dp, 10.dp).drawBehind { for (i in 0..2) drawCircle(ink, 3.dp.toPx(), Offset(4.dp.toPx() + i * 9.dp.toPx(), size.height / 2), alpha = if (at.toInt() == i) 1f else 0.35f) })
+}

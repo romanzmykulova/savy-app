@@ -86,6 +86,9 @@ class Space(private val first: Company, private val files: Folder, cookie: Strin
     val attached = Attachments(files)
     /** What was begun and not sent, by its place. */
     val drafts = HashMap<String, String>()
+    /** A message being changed, by its place: it waits there while the person is elsewhere. [text] as the box has it, [was] = whom it named. */
+    data class Editing(val message: im.savy.app.rooms.Message, val text: String, val was: List<im.savy.app.words.Callable>)
+    val edits = MutableStateFlow<Map<String, Editing>>(emptyMap())
     internal val company = MutableStateFlow(first)
     val now: StateFlow<Company> = company
 
@@ -280,7 +283,7 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     // ── notices ────────────────────────────────────────────────────────────
 
     /** Where a notice led; room 0 = the company's list. */
-    data class Place(val company: String, val room: Int, val root: Int)
+    data class Place(val company: String, val room: Int, val root: Int, val message: Int = 0)
     private val led = MutableStateFlow<Place?>(null)
     val leads: StateFlow<Place?> = led
     fun arrivedAt(place: Place) { led.compareAndSet(place, null) }

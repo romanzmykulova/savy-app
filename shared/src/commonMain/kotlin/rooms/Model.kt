@@ -45,7 +45,7 @@ data class Room(
     @SerialName("last_message_at") val lastAt: String? = null,
     val seq: Long = 0,
     val can: RoomCan = RoomCan(),
-    val ai: RoomAi? = null,
+    @SerialName("ai") val colleagues: RoomAi? = null,
     /** How many messages are pinned. */
     val pins: Int = 0,
     /** false = an open room one only reads. */
@@ -111,7 +111,7 @@ data class Message(
     val inColumn get() = root == 0 || inRoom
 }
 
-@Serializable data class RoomMe(val id: Int = 0)
+@Serializable data class RoomMe(val id: Int = 0, @SerialName("may_open_to_all") val mayOpen: Boolean = false, /** Where Team Chat stands in the browser; '' = an older CRM does not say. */ val page: String = "")
 /** What `GET /rooms` says, and what the phone keeps of it. */
 @Serializable data class RoomList(val rooms: List<Room> = emptyList(), val people: People = emptyMap(), val me: RoomMe = RoomMe())
 @Serializable data class Pulse(val id: Int = 0, val seq: Long = 0, val unread: Boolean = false, val calls: Int = 0, @SerialName("last_message_at") val lastAt: String? = null, val last: Last? = null)
@@ -119,26 +119,59 @@ data class Message(
 @Serializable
 data class Page(
     val messages: List<Message> = emptyList(), val seq: Long = 0,
-    @SerialName("more_before") val moreBefore: Boolean = false, @SerialName("read_to") val readTo: Int = 0, val people: People = emptyMap(),
+    @SerialName("more_before") val moreBefore: Boolean = false, @SerialName("more_after") val moreAfter: Boolean = false, @SerialName("read_to") val readTo: Int = 0, val root: Int = 0, val people: People = emptyMap(),
 )
 @Serializable data class Changes(val messages: List<Message> = emptyList(), val room: Room? = null, val seq: Long = 0, val reload: Boolean = false, val people: People = emptyMap())
 @Serializable
 data class ThreadPage(
     val root: Message = Message(), val replies: List<Message> = emptyList(), @SerialName("more_before") val moreBefore: Boolean = false,
-    @SerialName("read_to") val readTo: Int = 0, val seq: Long = 0, val people: People = emptyMap(),
+    @SerialName("read_to") val readTo: Int = 0, val seq: Long = 0, val people: People = emptyMap(), val muted: Boolean = false, val memory: Memory? = null,
 )
+/** What the AI colleagues keep of a long thread's older part. */
+@Serializable data class Memory(val points: List<Point> = emptyList(), val messages: Int = 0) { @Serializable data class Point(val text: String = "", val from: Int = 0) }
+
+@Serializable data class Member(val id: Int = 0, @SerialName("on_project") val onProject: Boolean = false, @SerialName("can_remove") val canRemove: Boolean = false, @SerialName("ai") val isAi: Boolean = false)
+/** A room as it is asked about alone. */
+@Serializable data class Inside(val members: List<Member> = emptyList(), val people: People = emptyMap())
+/** What a word finds: rooms one may join, people and AI colleagues one may write to. */
+@Serializable data class Finds(val open: List<Room> = emptyList(), val found: List<Int> = emptyList(), val colleagues: List<Int> = emptyList(), val rooms: List<Room> = emptyList(), val people: People = emptyMap())
+@Serializable data class HitRoom(val id: Int = 0, val name: String = "")
+@Serializable data class Hit(val message: Message = Message(), val room: HitRoom = HitRoom(), val root: Int = 0, val author: String = "", val plain: String = "")
+@Serializable data class Hits(val hits: List<Hit> = emptyList(), val more: Boolean = false, val people: People = emptyMap())
+@Serializable data class RoomNamed(val id: Int = 0, val title: String = "")
+@Serializable data class MyThread(val room: RoomNamed = RoomNamed(), val root: Message = Message(), val last: Message = Message(), val unread: Boolean = false, val muted: Boolean = false)
+@Serializable data class MyThreads(val threads: List<MyThread> = emptyList(), val more: Boolean = false, val people: People = emptyMap())
+@Serializable data class Pins(val messages: List<Message> = emptyList(), val people: People = emptyMap())
+@Serializable data class ProjectRow(val id: Int = 0, val title: String = "", val client: String = "", @SerialName("op_id") val number: String = "")
+@Serializable data class Writer(val id: Int = 0, val name: String = "")
+@Serializable data class Rest(val messages: Int = 0, val by: Writer? = null)
+@Serializable data class Source(val id: Int = 0, val root: Int = 0, val author: Int = 0, val at: String = "")
+@Serializable data class SumPoint(val text: String = "", val from: List<Source> = emptyList())
+@Serializable data class SumRead(val count: Int = 0, val of: Int = 0, val to: Int = 0)
+@Serializable data class Summary(val points: List<SumPoint> = emptyList(), val read: SumRead = SumRead(), val by: Writer = Writer(), val people: People = emptyMap())
+@Serializable data class RoutineLast(val at: String = "", val how: String = "", val why: String = "", val message: Int = 0)
+@Serializable
+data class Routine(
+    val id: Int = 0, val what: String = "", val agent: Int = 0, val weekdays: List<Int> = emptyList(), val at: String = "", val tz: String = "", val on: Boolean = false,
+    @SerialName("next_at") val next: String? = null, val last: RoutineLast? = null, val blocked: Silent? = null,
+)
+@Serializable data class Routines(val routines: List<Routine> = emptyList(), val may: Boolean = false, val people: People = emptyMap())
+@Serializable data class TaskDraft(val title: String = "", val content: String = "", @SerialName("project_id") val project: Int = 0, val files: List<FileOf> = emptyList())
 @Serializable data class Marked(val unread: Boolean = false, val calls: Int = 0, @SerialName("read_to") val readTo: Int = 0)
 @Serializable data class Ticket(val ticket: String = "", @SerialName("live_url") val url: String = "")
 
 /** A message the person sent and the CRM does not have yet. [refused] = the CRM's own sentence why not; it waits for the person. */
 @Serializable
-data class Unsent(val key: String, val room: Int, val root: Int, val text: String, val at: String, val refused: String = "", val files: List<Attached> = emptyList())
+data class Unsent(val key: String, val room: Int, val root: Int, val text: String, val at: String, val refused: String = "", val files: List<Attached> = emptyList(), /** A reply that stands in the room too. */ val also: Boolean = false)
 
 /** A column of messages, a room's or a thread's, the oldest first. */
 data class Column(
     val room: Int, val root: Int = 0, val messages: List<Message> = emptyList(), val moreBefore: Boolean = false, val readTo: Int = 0, val seq: Long = 0,
     /** false = only what the phone had; the CRM has not answered yet. */
     val fresh: Boolean = false,
+    /** Newer ones are not loaded: the person was led to an older message. */
+    val moreAfter: Boolean = false,
+    val muted: Boolean = false, val memory: Memory? = null,
 )
 
 /** What a phone keeps of a column. */

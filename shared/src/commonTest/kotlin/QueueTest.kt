@@ -5,6 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.content.TextContent
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -32,7 +33,7 @@ class QueueTest {
         Queue(site, folder).apply { add(Unsent("k1", 1, 0, "one", "")); add(Unsent("k2", 1, 0, "no", "")); add(Unsent("k3", 1, 0, "three", "")) }
         // The app was ended: another one finds them.
         val queue = Queue(site, folder); val sent = ArrayList<Int>()
-        queue.seen(true); val work = launch { queue.run { sent += it.id } }
+        queue.seen(true); val work = launch { queue.run { message, _ -> sent += message.id } }
         queue.waiting.first { list -> list.any { it.refused.isNotEmpty() } }
         work.cancel()
         assertEquals(listOf("k1", "k1", "k1", "k1", "k2"), asked.map { it.substringAfter("client_key\":\"").substringBefore('"') })
@@ -43,15 +44,15 @@ class QueueTest {
     /** A file the CRM has already is not sent once more when the message after it is lost, nor when the app was ended between them. */
     @Test fun aFileGoesOnce() = runTest {
         val at = Path(SystemTemporaryDirectory, "savy-file-${Random.nextLong()}"); SystemFileSystem.sink(at).buffered().use { it.writeString("picture") }
-        val asked = ArrayList<String>(); var fail = 1
+        val asked = ArrayList<String>(); val cut = kotlinx.coroutines.flow.MutableStateFlow(true)
         val site = Site("https://crm.example.com", HttpClient(MockEngine { q ->
             val text = q.body as? TextContent; asked += text?.text ?: "file"
             if (text == null) respond("""{"data":{"id":77,"name":"a.jpg"}}""", io.ktor.http.HttpStatusCode.Created)
-            else if (fail-- > 0) throw kotlinx.io.IOException("cut") else respond("""{"data":{"id":9,"room":1,"seq":5}}""", io.ktor.http.HttpStatusCode.Created)
+            else if (cut.value) throw kotlinx.io.IOException("cut") else respond("""{"data":{"id":9,"room":1,"seq":5}}""", io.ktor.http.HttpStatusCode.Created)
         }))
         val ended = Queue(site, folder); ended.add(Unsent("k", 1, 0, "", "", files = listOf(Attached(at.toString(), "a.jpg", "image/jpeg", 7))))
-        launch { ended.run { } }.let { first -> ended.stuck.first { it.isNotEmpty() }; first.cancel() }
-        val again = Queue(site, folder); val work = launch { again.run { } }; again.waiting.first { it.isEmpty() }; work.cancel()
+        launch { ended.run { _, _ -> } }.let { first -> ended.stuck.first { it.isNotEmpty() }; first.cancelAndJoin() }; cut.value = false
+        val again = Queue(site, folder); val work = launch { again.run { _, _ -> } }; again.waiting.first { it.isEmpty() }; work.cancel()
         assertEquals(1, asked.count { it == "file" }, asked.toString()); assertTrue("\"files\":[77]" in asked.last(), asked.last()); assertFalse(SystemFileSystem.exists(at), "our copy goes with it")
     }
 

@@ -42,20 +42,47 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
 
     val queue = Queue(site, folder)
     val acts = Acts(site, scope, this)
+    val doors = Doors(site, folder, this)
     private val busy = Mutex()
     private var live: Work? = null
     private var bell = false
     /** What the screen shows, and under it. */
     @kotlin.concurrent.Volatile private var wanted = emptySet<Pair<Int, Int>>()
 
-    init { scope.launch { queue.run { message -> took(message.room, listOf(message), emptyMap()) } } }
+    private val told = MutableStateFlow<Map<Int, List<String>>>(emptyMap())
+    /** What only the writer of a message is told about it, while the app is open. */
+    val notes: StateFlow<Map<Int, List<String>>> = told
+    private val beside = MutableStateFlow<Map<Int, Room>>(emptyMap())
+    /** Rooms that are open and not in the list: an open one one only reads, an archived one. */
+    val guests: StateFlow<Map<Int, Room>> = beside
+
+    init { scope.launch { queue.run { message, notes -> noted(message.id, notes); took(message.room, listOf(message), emptyMap()); if (rooms.value.rooms.none { it.id == message.room }) scope.launch { refresh() } } } }
+
+    internal fun noted(message: Int, notes: List<String>) { told.update { if (notes.isEmpty()) it - message else it + (message to notes) } }
+
+    /** Something that goes on when its page is left. */
+    fun scoped(does: suspend () -> Unit) { scope.launch { does() } }
+
+    fun room(id: Int): Room? = rooms.value.rooms.firstOrNull { it.id == id } ?: beside.value[id]
+
+    /** A room as the CRM says it now. [mine] = it belongs into the list from now on. */
+    internal fun put(room: Room, people: Map<Int, Person> = emptyMap(), mine: Boolean = false) {
+        names(people)
+        // What only some answers say stays as it was known.
+        fun over(was: Room) = if (room.seq < was.seq) was else room.copy(last = room.last ?: was.last, colleagues = room.colleagues?.let { a -> val had = was.colleagues; if (a.listens == null && had?.listens != null) a.copy(listens = had.listens, silent = had.silent) else a })
+        if (rooms.value.rooms.any { it.id == room.id }) { rooms.update { was -> was.copy(rooms = was.rooms.map { if (it.id == room.id) over(it) else it }) }; folder.save(LIST) { rooms.value } }
+        else if (mine) { rooms.update { it.copy(rooms = it.rooms + room) }; folder.save(LIST) { rooms.value } }
+        else beside.update { it + (room.id to (it[room.id]?.let(::over) ?: room)) }
+    }
+    internal fun change(room: Int, by: (Room) -> Room) = rooms.update { was -> was.copy(rooms = was.rooms.map { if (it.id == room) by(it) else it }) }
+    internal fun gone(room: Int) { rooms.update { was -> was.copy(rooms = was.rooms.filter { it.id != room }) }; folder.save(LIST) { rooms.value } }
 
     // ── seen or not ────────────────────────────────────────────────────────
 
     /** The app is before somebody's eyes, or is not: then there is no stream and nothing is asked. */
     fun seen(on: Boolean) {
         live?.cancel(); live = null; bell = false
-        queue.seen(on)
+        queue.seen(on); if (!on) acts.left()
         if (!on) return
         live = scope.launch {
             launch {
@@ -135,7 +162,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
 
     /** What is on the screen, and under it: these columns are open and no other. */
     fun show(places: Set<Pair<Int, Int>>) {
-        wanted = places
+        wanted = places; held = held.filterTo(HashSet()) { it in places }
         shown.update { it.filterKeys { at -> at in places } }
         places.sortedBy { it.second }.forEach { (room, root) -> open(room, root) }
     }
@@ -161,19 +188,21 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     }
 
     /** What is new in a room and its open thread since the phone last knew. */
-    private suspend fun follow(room: Int) = busy.withLock {
+    internal suspend fun follow(room: Int) = busy.withLock {
         for ((at, column) in shown.value.filterKeys { it.first == room }) {
             // Too far behind, or never seen: the newest page anew. Else only what changed.
             val changes = if (column.seq > 0) asked { site.get("rooms/$room/changes?md=1&seq=${column.seq}") }?.read<Changes>() else null
             if (column.seq > 0 && changes == null) return@withLock
+            changes?.room?.let { put(it) }
             if (changes != null && !changes.reload) { took(room, changes.messages, changes.people, at, changes.seq); continue }
             if (at.second == 0) {
                 val page = asked { site.get("rooms/$room/messages?md=1&limit=$PAGE") }?.read<Page>() ?: return@withLock
-                put(at) { it.copy(messages = newer(page.messages, it, page.seq), moreBefore = page.moreBefore, readTo = maxOf(it.readTo, page.readTo), seq = page.seq, fresh = true) }
+                put(at) { it.copy(messages = newer(page.messages, it, page.seq), moreBefore = page.moreBefore, readTo = maxOf(it.readTo, page.readTo), seq = page.seq, fresh = true, moreAfter = false) }
                 names(page.people)
+                if (room(room) == null) asked { site.get("rooms/$room") }?.read<Room>()?.let { put(it) }
             } else {
                 val page = asked { site.get("rooms/$room/threads/${at.second}?md=1") }?.read<ThreadPage>() ?: return@withLock
-                put(at) { it.copy(messages = newer(listOf(page.root) + page.replies, it, page.seq), moreBefore = page.moreBefore, readTo = maxOf(it.readTo, page.readTo), seq = page.seq, fresh = true) }
+                put(at) { it.copy(messages = newer(listOf(page.root) + page.replies, it, page.seq), moreBefore = page.moreBefore, readTo = maxOf(it.readTo, page.readTo), seq = page.seq, fresh = true, muted = page.muted, memory = page.memory) }
                 names(page.people)
             }
         }
@@ -181,6 +210,42 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
 
     /** A page may be older than what came meanwhile: a message just sent stays. */
     private fun newer(page: List<Message>, was: Column, seq: Long) = merged(page, was.messages.filter { it.seq > seq && it.id > (page.lastOrNull()?.id ?: 0) })
+
+    /** Brings a message into the open column. In a room the page around it takes the place of what stood there. false = it is not to be had. */
+    suspend fun reach(room: Int, root: Int, message: Int): Boolean {
+        val at = room to root
+        if (shown.value[at]?.messages.orEmpty().any { it.id == message }) return true
+        if (root > 0) {
+            repeat(40) {
+                val had = shown.value[at] ?: return false
+                if (!had.moreBefore || (had.messages.firstOrNull { it.id != root }?.id ?: 0) < message) return had.messages.any { it.id == message }
+                older(room, root); val now = shown.value[at] ?: return false
+                if (now.messages.any { it.id == message }) return true
+                if (now.messages.size == had.messages.size) return false
+            }
+            return false
+        }
+        return busy.withLock {
+            val page = asked { site.get("rooms/$room/messages?md=1&limit=$PAGE&around=$message") }?.read<Page>() ?: return@withLock false
+            if (page.messages.none { it.id == message }) return@withLock false
+            put(at) { it.copy(messages = page.messages, moreBefore = page.moreBefore, moreAfter = page.moreAfter, readTo = maxOf(it.readTo, page.readTo), seq = page.seq, fresh = true) }
+            names(page.people); true
+        }
+    }
+
+    /** The page after the newest one here, for whoever was led to an older message. */
+    suspend fun newer(room: Int): Unit = busy.withLock {
+        val column = shown.value[room to 0]?.takeIf { it.moreAfter } ?: return; val after = column.messages.lastOrNull()?.id ?: return
+        val page = asked { site.get("rooms/$room/messages?md=1&limit=$PAGE&after=$after") }?.read<Page>() ?: return
+        put(room to 0) { it.copy(messages = merged(it.messages, page.messages), moreAfter = page.moreAfter) }; names(page.people)
+    }
+
+    /** Back at the newest message. */
+    suspend fun toEnd(room: Int): Unit = busy.withLock {
+        if (shown.value[room to 0]?.moreAfter != true) return
+        val page = asked { site.get("rooms/$room/messages?md=1&limit=$PAGE") }?.read<Page>() ?: return
+        put(room to 0) { it.copy(messages = page.messages, moreBefore = page.moreBefore, moreAfter = false, seq = page.seq) }; names(page.people)
+    }
 
     /** The page before the oldest one here. */
     suspend fun older(room: Int, root: Int = 0): Unit = busy.withLock {
@@ -197,13 +262,14 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     }
 
     /** Messages the CRM told of: each goes into every open column it stands in. */
-    private fun took(room: Int, messages: List<Message>, people: Map<Int, Person>, only: Pair<Int, Int>? = null, seq: Long = 0) {
+    internal fun took(room: Int, messages: List<Message>, people: Map<Int, Person>, only: Pair<Int, Int>? = null, seq: Long = 0) {
         names(people)
         for (at in shown.value.keys.filter { it.first == room && (only == null || it == only) }) {
             val mine = messages.filter { if (at.second == 0) it.inColumn else it.root == at.second || it.id == at.second }
             put(at) { it.copy(messages = merged(it.messages, mine.filter { m ->
                 // An old message that changed stands before what is loaded: taken in, it would hide the gap between them.
-                !it.moreBefore || m.id == at.second || it.messages.any { known -> known.id == m.id } || m.id > (it.messages.firstOrNull { first -> first.id != at.second }?.id ?: 0)
+                (!it.moreBefore || m.id == at.second || it.messages.any { known -> known.id == m.id } || m.id > (it.messages.firstOrNull { first -> first.id != at.second }?.id ?: 0)) &&
+                    (!it.moreAfter || it.messages.any { known -> known.id == m.id } || m.id < (it.messages.lastOrNull()?.id ?: 0))
             }), seq = maxOf(it.seq, seq), fresh = it.fresh || seq > 0) }
         }
     }
@@ -216,8 +282,8 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     private fun put(at: Pair<Int, Int>, by: (Column) -> Column) {
         shown.update { all -> all[at]?.let { all + (at to by(it)) } ?: all }
         // Closed meanwhile, it is kept as it was last.
-        val last = shown.value[at]?.takeIf { it.seq > 0 } ?: return
-        folder.save(file(at.first, at.second)) { kept(at, shown.value[at] ?: last) }
+        val last = shown.value[at]?.takeIf { it.seq > 0 && !it.moreAfter } ?: return
+        folder.save(file(at.first, at.second)) { kept(at, shown.value[at]?.takeIf { !it.moreAfter } ?: last) }
     }
 
     private fun kept(at: Pair<Int, Int>, now: Column): Kept {
@@ -225,15 +291,19 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         return Kept(if (at.second > 0) now.messages.filter { it.id == at.second } + last.filter { it.id != at.second } else last, now.moreBefore || last.size < now.messages.size, now.readTo, now.seq)
     }
 
-    private fun names(people: Map<Int, Person>) { if (people.isNotEmpty()) rooms.update { it.copy(people = it.people + people) } }
+    internal fun names(people: Map<Int, Person>) { if (people.isNotEmpty()) rooms.update { it.copy(people = it.people + people) } }
+
+    /** Answers with what it was. */
+    internal fun muted(room: Int, root: Int, on: Boolean): Boolean { val was = shown.value[room to root]?.muted == true; put(room to root) { it.copy(muted = on) }; return was }
+    internal fun forgot(room: Int, root: Int) = put(room to root) { it.copy(memory = null) }
 
     // ── what the person does ───────────────────────────────────────────────
 
     @OptIn(ExperimentalUuidApi::class)
-    fun send(room: Int, root: Int, text: String, files: List<Attached> = emptyList()): String? {
+    fun send(room: Int, root: Int, text: String, files: List<Attached> = emptyList(), also: Boolean = false): String? {
         if (text.isBlank() && files.isEmpty()) return null
         val key = Uuid.random().toString()
-        queue.add(Unsent(key, room, root, text.trim(), Clock.System.now().toString(), files = files))
+        queue.add(Unsent(key, room, root, text.trim(), Clock.System.now().toString(), files = files, also = also && root > 0))
         return key
     }
 
@@ -242,7 +312,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         val column = shown.value[room to root] ?: return
         // Read elsewhere perhaps: before the person's eyes no notice of it stands.
         readIn(room, root)
-        if (to <= column.readTo) return
+        if (to <= column.readTo || room to root in held) return
         put(room to root) { it.copy(readTo = to) }
         scope.launch {
             val mark = asked { site.post(if (root == 0) "rooms/$room/read" else "rooms/$room/threads/$root/read", buildJsonObject { put("to", to) }) }?.read<Marked>()
@@ -252,6 +322,24 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
         }
     }
 
+    /** Marked as unread by the person: until they come back to it, looking at it changes nothing. */
+    @kotlin.concurrent.Volatile private var held = emptySet<Pair<Int, Int>>()
+
+    /** Unread again from a message on. Answers with where the mark stood, for the way back. */
+    fun unreadFrom(room: Int, root: Int, message: Int): Int {
+        val column = shown.value[room to root] ?: return 0; val was = column.readTo
+        val to = column.messages.lastOrNull { it.id < message && it.id != root }?.id ?: (message - 1)
+        held = held + (room to root); mark(room, root, to, true)
+        if (root == 0 && column.messages.any { it.id >= message && it.author != rooms.value.me.id }) change(room) { it.copy(unread = true) }
+        return was
+    }
+    fun readAgain(room: Int, root: Int, to: Int) { held = held - (room to root); mark(room, root, to, false) }
+
+    private fun mark(room: Int, root: Int, to: Int, back: Boolean) {
+        val was = shown.value[room to root]?.readTo; put(room to root) { it.copy(readTo = to) }
+        scope.launch { if (acts.done { site.post(if (root == 0) "rooms/$room/read" else "rooms/$room/threads/$root/read", buildJsonObject { put("to", to); if (back) put("back", true) }) } == null && was != null) put(room to root) { it.copy(readTo = was) }; pulse() }
+    }
+
     /** "Mark as read" in a notice, whatever is open. */
     suspend fun marked(room: Int, root: Int, to: Int): Boolean {
         if (asked { site.post(if (root == 0) "rooms/$room/read" else "rooms/$room/threads/$root/read", buildJsonObject { put("to", to) }) } == null) return false
@@ -259,7 +347,7 @@ class TeamChat(private val site: Site, private val folder: Folder, private val s
     }
 
     /** null = no answer, or a refusal; whether the CRM is there is kept in [offline]. */
-    private suspend fun asked(call: suspend () -> im.savy.app.net.Answer): im.savy.app.net.Answer? {
+    internal suspend fun asked(call: suspend () -> im.savy.app.net.Answer): im.savy.app.net.Answer? {
         val answer = try { call() } catch (e: CancellationException) { throw e } catch (_: Exception) { far.value = true; return null }
         far.value = answer.status >= 500
         return answer.takeIf { it.ok }

@@ -55,14 +55,14 @@ class Queue(private val site: Site, private val folder: Folder) {
      * never overtake it, and a room that cannot take one now holds no other room up. [sent] gets each message as the CRM has it, before it
      * leaves the queue.
      */
-    suspend fun run(sent: suspend (Message) -> Unit) {
+    suspend fun run(sent: suspend (Message, List<String>) -> Unit) {
         var pause = FIRST
         while (true) {
             val heads = all.value.distinctBy { it.room }.filter { it.refused.isEmpty() }
             if (heads.isEmpty()) { knock.receive(); pause = FIRST; continue }
             var moved = false
             for (next in heads) when (val came = send(next)) {
-                is Came.There -> { sent(came.message); drop(next.key); moved = true }
+                is Came.There -> { sent(came.message, came.notes); drop(next.key); moved = true }
                 is Came.Refused -> { change { list -> list.map { if (it.key == next.key) it.copy(refused = came.why) else it } }; moved = true }
                 Came.Later -> failing.update { it + next.key }
             }
@@ -74,7 +74,7 @@ class Queue(private val site: Site, private val folder: Folder) {
         }
     }
 
-    private sealed interface Came { data class There(val message: Message) : Came; data class Refused(val why: String) : Came; data object Later : Came }
+    private sealed interface Came { data class There(val message: Message, val notes: List<String>) : Came; data class Refused(val why: String) : Came; data object Later : Came }
 
     private suspend fun send(it: Unsent): Came {
         val ids = ArrayList<Int>()
@@ -94,11 +94,11 @@ class Queue(private val site: Site, private val folder: Folder) {
         }
         if (it.text.isEmpty() && ids.isEmpty()) return Came.Refused("")
         val answer = try {
-            site.post("rooms/${it.room}/messages?md=1", buildJsonObject { put("text", it.text); put("root", it.root); put("client_key", it.key); if (ids.isNotEmpty()) put("files", JsonArray(ids.map(::JsonPrimitive))) })
+            site.post("rooms/${it.room}/messages?md=1", buildJsonObject { put("text", it.text); put("root", it.root); put("client_key", it.key); if (it.also) put("in_room", true); if (ids.isNotEmpty()) put("files", JsonArray(ids.map(::JsonPrimitive))) })
         } catch (e: CancellationException) { throw e } catch (_: Exception) { return Came.Later }
         val message = answer.read<Message>()
         return when {
-            answer.ok && message != null -> Came.There(message)
+            answer.ok && message != null -> Came.There(message, answer.notes())
             waits(answer) -> Came.Later
             else -> Came.Refused(answer.message.ifEmpty { answer.code })
         }
@@ -111,3 +111,6 @@ class Queue(private val site: Site, private val folder: Folder) {
 
     private companion object { const val FILE = "unsent.json"; const val FIRST = 2_000L; const val LONGEST = 60_000L }
 }
+
+/** What only the writer is told about a message; the CRM keeps it nowhere. */
+internal fun Answer.notes(): List<String> = runCatching { (meta?.get("notes") as? JsonArray)?.map { (it as JsonPrimitive).content } }.getOrNull().orEmpty()

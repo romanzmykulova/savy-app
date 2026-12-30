@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
@@ -55,7 +57,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -74,9 +80,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import im.savy.app.Space
 import im.savy.app.account.Company
+import im.savy.app.ui.LocalWords
+import im.savy.app.ui.drawn
 import im.savy.app.words.Block
 import im.savy.app.words.Span
+import im.savy.app.words.bare
+import im.savy.app.words.read
+import io.ktor.websocket.close
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.io.files.Path as FilePath
 
@@ -101,15 +113,15 @@ fun Page(bar: @Composable () -> Unit, bare: Boolean = false, content: @Composabl
 
 /** The bar on top, in the colours the organization's own page has there. [large] = the first page: its name stands as a headline. [press] = what the whole of it does; the clock and signs of the phone above are not part of that. */
 @Composable
-fun Bar(title: String, below: String = "", back: (() -> Unit)? = null, titleTag: String = "title", large: Boolean = false, press: Modifier = Modifier, start: @Composable () -> Unit = {}, end: @Composable RowScope.() -> Unit = {}) {
+fun Bar(title: String, below: String = "", back: (() -> Unit)? = null, titleTag: String = "title", large: Boolean = false, press: Modifier = Modifier, titlePress: (() -> Unit)? = null, titleSaid: String = "", start: @Composable () -> Unit = {}, end: @Composable RowScope.() -> Unit = {}) {
     val words = LocalWords.current
     MaterialTheme(LocalBar.current ?: MaterialTheme.colorScheme, typography = MaterialTheme.typography) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
             Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).then(press).fillMaxWidth().heightIn(min = if (large) 72.dp else 60.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (back != null) Tap(Signs.back, words.back, onClick = back, modifier = Modifier.padding(horizontal = 4.dp)) else Box(Modifier.width(16.dp))
                 start()
-                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Text(title, Modifier.semantics { heading() }.testTag(titleTag), style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).then(if (titlePress == null) Modifier else Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = titleSaid, onClick = titlePress).testTag(titleTag).clearAndSetSemantics { text = AnnotatedString(title); stateDescription = below; role = Role.Button; heading(); onClick(titleSaid) { titlePress(); true } }).padding(vertical = 8.dp)) {
+                    Text(title, if (titlePress != null) Modifier else Modifier.semantics { heading() }.testTag(titleTag), style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (below.isNotEmpty()) Text(below, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 end()
