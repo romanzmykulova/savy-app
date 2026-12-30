@@ -71,6 +71,8 @@ data class Job(
 @Serializable data class Saved(val id: Int = 0, val until: String? = null)
 @Serializable data class TaskOf(val id: Int = 0, val title: String = "", @SerialName("status_label") val status: String = "", val done: Boolean = false, val url: String = "")
 @Serializable data class Rhythm(val id: Int = 0, val weekdays: List<Int> = emptyList(), val at: String = "")
+/** A call between people, told of by one message. */
+@Serializable data class CallOf(val id: Int = 0, val state: String = "")
 @Serializable data class MessageCan(val edit: Boolean = false, val delete: Boolean = false)
 
 @Serializable
@@ -105,6 +107,8 @@ data class Message(
     val pinned: Pinned? = null,
     val saved: Saved? = null,
     val tasks: List<TaskOf> = emptyList(),
+    /** Its [md] is a bare sign then, [html] the sentence. */
+    val call: CallOf? = null,
     val can: MessageCan = MessageCan(),
 ) {
     /** Does it stand in the room's own column, not only in its thread? */
@@ -178,7 +182,7 @@ data class Column(
 @Serializable data class Kept(val messages: List<Message> = emptyList(), val moreBefore: Boolean = false, val readTo: Int = 0, val seq: Long = 0, val with: Int = 0) {
     val since get() = if (with == FIELDS) seq else 0
     /** Raised with every new field of [Message]. */
-    companion object { const val FIELDS = 1 }
+    companion object { const val FIELDS = 2 }
 }
 
 /** Newer words win, whichever way they came: a page asked earlier may arrive after a change. */

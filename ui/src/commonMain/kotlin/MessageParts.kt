@@ -151,7 +151,7 @@ fun Said(t: Talk, m: Message, headed: Boolean, ends: Boolean, lit: Boolean, note
             else {
                 // A tap leads into the thread, a long press asks what to do; in the thread itself both ask.
                 val press = Modifier.pressed(words, thread, { t.ask(m) }).testTag("said")
-                if (m.md.isNotEmpty()) Bubble(mine, bubble(mine, headed, ends), press) { Read(remember(m.id, m.seq, m.md) { read(m.md) }, t.me) }
+                if (m.md.isNotEmpty()) Bubble(mine, bubble(mine, headed, ends), press) { Read(remember(m.id, m.seq, m.md) { read(m.text) }, t.me) }
                 m.files.forEach { Filed(t.space, it) }
                 val uri = LocalUriHandler.current
                 for (task in m.tasks) Under(Signs.task, task.title.ifEmpty { words.rooms.task }, task.status, Modifier.semantics { contentDescription = "${words.rooms.task}: ${task.title}, ${task.status}" }) { if (task.url.startsWith("${t.space.site.address}/")) uri.openUri(task.url) }
@@ -169,8 +169,11 @@ fun Said(t: Talk, m: Message, headed: Boolean, ends: Boolean, lit: Boolean, note
 @Composable
 fun AiSign(modifier: Modifier = Modifier) = Text("AI", modifier.clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 5.dp, vertical = 1.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
 
+/** What a message says; of a call the CRM's own sentence. */
+val Message.text get() = if (call == null) md else sentence(html)
+
 /** The words of a message in one line; without any, the names of its files. */
-fun gist(m: Message): String = (if (m.md.isEmpty()) sentence(m.html.replace(Regex("</(?:td|th|p|li|pre|h[1-6]|div)>|<br[^>]*>"), " ")) else im.savy.app.words.plain(m.md)).replace(Regex("\\s+"), " ").trim().take(200).ifEmpty { m.files.joinToString(", ") { it.name } }
+fun gist(m: Message): String = (if (m.md.isEmpty()) sentence(m.html.replace(Regex("</(?:td|th|p|li|pre|h[1-6]|div)>|<br[^>]*>"), " ")) else im.savy.app.words.plain(m.text)).replace(Regex("\\s+"), " ").trim().take(200).ifEmpty { m.files.joinToString(", ") { it.name } }
 
 fun ahead(at: String) = runCatching { kotlin.time.Instant.parse(at) > kotlin.time.Clock.System.now() }.getOrDefault(false)
 

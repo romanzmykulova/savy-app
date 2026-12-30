@@ -101,14 +101,14 @@ fun Asked(t: Talk, m: Message, page: String, edit: (Message) -> Unit, unread: (M
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp).testTag("asked")) {
             if (later) { Later(m.saved?.until?.let(::ahead) == true) { until -> close(); acts.save(m, true, until) { now -> say.say(now?.until?.let { w.savedUntil(moment(it, words)) } ?: w.isSaved) } }; return@Column }
             if (t.reacts) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 8.dp)) { EMOJI.forEach { e -> Pick(e) { close(); acts.react(m, e, m.reactions.none { it.emoji == e && it.me }) } } }
-            if (m.md.isNotEmpty()) SelectionContainer { Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 160.dp).clip(RoundedCornerShape(16.dp)).background(colours.surfaceVariant).verticalScroll(rememberScrollState()).padding(14.dp)) { Read(remember(m.md) { read(m.md) }, t.me) } }
+            if (m.md.isNotEmpty()) SelectionContainer { Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 160.dp).clip(RoundedCornerShape(16.dp)).background(colours.surfaceVariant).verticalScroll(rememberScrollState()).padding(14.dp)) { Read(remember(m.text) { read(m.text) }, t.me) } }
             // Who put which sign there.
             for (r in m.reactions) Text(r.emoji + "  " + r.names.joinToString(", ") + if (r.more > 0) " +${r.more}" else "", Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             t.thread?.let { open -> Way(Signs.reply, words.reply) { close(); open(if (m.root > 0) m.root else m.id) } }
             if (m.can.edit) Way(Signs.edit, w.edit) { close(); edit(m) }
-            if (m.md.isNotEmpty()) Way(Signs.copy, words.copy) { board.setText(AnnotatedString(im.savy.app.words.forBox(m.md, emptyList()).first)); close(); say.say(w.textCopied) }
-            Way(Signs.task, w.makeTask) { close(); task(m) }
+            if (m.md.isNotEmpty()) Way(Signs.copy, words.copy) { board.setText(AnnotatedString(im.savy.app.words.forBox(m.text, emptyList()).first)); close(); say.say(w.textCopied) }
+            if (m.call == null) Way(Signs.task, w.makeTask) { close(); task(m) }
             if (t.room?.can?.pin == true) Way(Signs.pin, if (m.pinned == null) w.pin else w.unpin) { close(); val on = m.pinned == null; acts.pin(m, on) { if (on) say.say(w.isPinned) else say.say(w.notPinned, w.undo) { acts.pin(m, true) } } }
             Way(Signs.mark, if (m.saved == null) w.later else w.notLater) { close(); val on = m.saved == null; acts.save(m, on, if (on) null else "") { say.say(if (on) w.isSaved else w.notSaved) } }
             Way(Signs.waits, w.remind, m.saved?.until?.takeIf(::ahead)?.let { moment(it, words) }.orEmpty()) { later = true }

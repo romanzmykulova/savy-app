@@ -103,7 +103,8 @@ class ScreensShotTest {
             {"id":1,"room":1,"author":3,"ai":true,"routine":{"id":1,"weekdays":[1,2,3,4,5],"at":"08:00"},"md":"Two offers wait for an answer.","at":"2026-12-27T08:00:00Z","seq":1},
             {"id":2,"room":1,"author":1,"md":"@[Ada](user:3) compare the three vans, please","at":"2026-12-27T08:10:00Z","seq":2,"reactions":[{"emoji":"👀","count":1,"names":["Ada"]}],"jobs":[{"id":7,"agent":3,"state":"works","title":"Compare three vans","for":1,"done":1,"all":3,"steps":[{"title":"Find the prices","state":"done","notes":["Two of three found"]},{"title":"Compare them","state":"now"},{"title":"Write it up","state":"next"}],"can":{"stop":true}}]},
             {"id":3,"room":1,"author":3,"ai":true,"for":2,"about":{"job":7,"title":"Compare three vans","message":2},"md":"Which one may cost more than 900?","at":"2026-12-27T08:20:00Z","seq":3,"tasks":[{"id":5,"title":"Order the van","status_label":"In progress"}],"pinned":{"by":2,"at":"2026-12-27T08:21:00Z"},"saved":{"id":4,"until":"2036-12-30T08:00:00Z"}},
-            {"id":4,"room":1,"root":2,"in_room":true,"author":2,"md":"The blue one","at":"2026-12-27T08:22:00Z","seq":4}]}""")
+            {"id":4,"room":1,"root":2,"in_room":true,"author":2,"md":"The blue one","at":"2026-12-27T08:22:00Z","seq":4},
+            {"id":5,"room":1,"author":2,"md":"📞","html":"📞 Call, 12 min: Tomas Example, Marta Example","call":{"id":3,"state":"over"},"at":"2026-12-27T08:40:00Z","seq":5}]}""")
         File(at, "unsent.json").writeText("[]"); File(at, "attached.json").writeText("{}")
         val rooms = File(at, "rooms.json"); rooms.writeText(rooms.readText().replace(""""people_count":6,""", """"people_count":6,"pins":1,"ai":{"ids":[3]},"""))
         rule.setContent { SavyApp(savy("light", at)) }; rule.onNodeWithText("🔥 Harvest").performClick(); rule.waitForIdle(); Thread.sleep(400); rule.waitForIdle(); rule.onRoot().captureRoboImage("build/pictures/work-closed.png")

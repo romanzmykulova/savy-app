@@ -49,13 +49,13 @@ import kotlinx.coroutines.sync.withLock
 fun NoticesScreen(savy: Savy, space: Space, company: Company, back: () -> Unit) {
     val words = LocalWords.current; val scope = rememberCoroutineScope(); val seen by savy.isSeen.collectAsState()
     var table by remember { mutableStateOf<Table?>(null) }; var said by remember { mutableStateOf("") }; var asked by remember { mutableIntStateOf(0) }
-    val one = remember { Mutex() }
+    val one = remember { Mutex() }; var turn by remember { mutableIntStateOf(0) }
     // The phone's own settings may have changed while the person was there.
     val rings = remember(seen, asked, company.about.device) { savy.rings }
     val ask = ringAsk { asked++; savy.mayRing() }
-    LaunchedEffect(seen, company.about.device) { if (seen) { val got = space.table(); if (got != null) { table = got; said = "" } else if (table == null) said = words.noAnswerNow } }
-    // One after the other: each answer is the whole table.
-    fun change(by: suspend () -> Table?, now: (Table) -> Table) { val was = table ?: return; table = now(was); said = ""; scope.launch { one.withLock { val got = by(); if (got == null) said = words.notSaved; table = got ?: space.table() ?: was } } }
+    LaunchedEffect(seen, company.about.device) { if (seen) one.withLock { val at = turn; val got = space.table(); if (got == null) { if (table == null) said = words.noAnswerNow } else if (turn == at) { table = got; said = "" } } }
+    // One after the other, reading too: each answer is the whole table, and one from before the last press says what was.
+    fun change(by: suspend () -> Table?, now: (Table) -> Table) { val was = table ?: return; val mine = ++turn; table = now(was); said = ""; scope.launch { one.withLock { val got = by(); if (got == null) said = words.notSaved; val says = got ?: space.table() ?: was; if (turn == mine) table = says } } }
     Page({ Bar(words.notices, company.name, back) }) {
         if (said.isNotEmpty()) Line(said)
         LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).testTag("notices")) {
