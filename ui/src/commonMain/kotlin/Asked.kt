@@ -1,11 +1,10 @@
 package im.savy.app.ui
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,44 +13,57 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import im.savy.app.net.newest
 import im.savy.app.rooms.Message
 import im.savy.app.ui.LocalWords
 import im.savy.app.words.forBox
@@ -98,7 +110,7 @@ fun Asked(t: Talk, m: Message, page: String, edit: (Message) -> Unit, unread: (M
     var later by remember { mutableStateOf(false) }
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colours.background, contentColor = colours.onSurface) {
         // Sideways or with large letters it is all scrolled, or the last way would stand under the edge.
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp).testTag("asked")) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 12.dp).testTag("asked")) {
             if (later) { Later(m.saved?.until?.let(::ahead) == true) { until -> close(); acts.save(m, true, until) { now -> say.say(now?.until?.let { w.savedUntil(moment(it, words)) } ?: w.isSaved) } }; return@Column }
             if (t.reacts) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 8.dp)) { EMOJI.forEach { e -> Pick(e) { close(); acts.react(m, e, m.reactions.none { it.emoji == e && it.me }) } } }
             if (m.md.isNotEmpty()) SelectionContainer { Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(max = 160.dp).clip(RoundedCornerShape(16.dp)).background(colours.surfaceVariant).verticalScroll(rememberScrollState()).padding(14.dp)) { Read(remember(m.text) { read(m.text) }, t.me) } }
@@ -127,6 +139,17 @@ private fun Later(withNone: Boolean, chosen: (String?) -> Unit) {
     fun morning(day: LocalDate) = LocalDateTime(day, LocalTime(9, 0)).toInstant(zone)
     fun said(at: Instant) = moment(at.toString(), words)
     var picks by remember { mutableStateOf(0) }; var day by remember { mutableStateOf<LocalDate?>(null) }; var wrong by remember { mutableStateOf(false) }
+    // The clock stands in the sheet itself: a window of its own would lie under the keyboard of a phone held sideways.
+    if (picks == 2) {
+        var at by remember { mutableStateOf(LocalTime(9, 0)) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            TimeField(at) { at = it; wrong = false }
+            TextButton({ val then = LocalDateTime(day!!, at).toInstant(zone); if (then > Clock.System.now()) chosen(then.toString()) else wrong = true }, Modifier.testTag("time-ok")) { Text(w.ok) }
+            TextButton({ picks = 0 }) { Text(words.cancel) }
+        }
+        if (wrong) Text(w.past, Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+        return
+    }
     val hour = Instant.fromEpochSeconds(now.epochSeconds / 60 * 60 + 3_600); val tomorrow = today.plus(1, DateTimeUnit.DAY); val monday = today.plus(7 - today.dayOfWeek.ordinal, DateTimeUnit.DAY)
     Text(w.remind, Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
     Way(Signs.waits, w.inHour, said(hour)) { chosen(hour.toString()) }
@@ -136,10 +159,28 @@ private fun Later(withNone: Boolean, chosen: (String?) -> Unit) {
     Way(Signs.edit, w.pickTime) { picks = 1 }
     if (withNone) Way(Signs.off, w.noTime) { chosen(null) }
     if (picks == 1) DayPick(tomorrow, { picks = 0 }, w.next) { day = it; picks = 2 }
-    if (picks == 2) {
-        val clock = rememberTimePickerState(9, 0, true)
-        AlertDialog({ picks = 0 }, title = { Text(w.clock, style = MaterialTheme.typography.titleMedium) }, text = { Column(horizontalAlignment = Alignment.CenterHorizontally) { TimeInput(clock); if (wrong) Text(w.past, color = MaterialTheme.colorScheme.error) } },
-            confirmButton = { TextButton({ val at = LocalDateTime(day!!, LocalTime(clock.hour, clock.minute)).toInstant(zone); if (at > Clock.System.now()) chosen(at.toString()) else wrong = true }) { Text(w.ok) } }, dismissButton = { TextButton({ picks = 0 }) { Text(words.cancel) } })
+}
+
+/** What stands in a field of two digits after a key: into a full one a digit begins anew, wherever the cursor stood. */
+internal fun digits(was: String, now: String): String {
+    val all = now.filter(Char::isDigit); if (all.length <= 2) return all
+    var i = 0; while (i < was.length && i < all.length && was[i] == all[i]) i++
+    return all.substring(i, minOf(all.length, i + all.length - was.length)).take(2).ifEmpty { all.takeLast(1) }
+}
+
+/** Hour and minute, typed one after the other: 1 4 3 5 is 14:35. */
+@Composable
+private fun TimeField(at: LocalTime, set: (LocalTime) -> Unit) {
+    val w = LocalWords.current.rooms; val next = remember { FocusRequester() }
+    fun two(n: Int) = n.toString().padStart(2, '0')
+    var hour by remember { mutableStateOf(two(at.hour)) }; var minute by remember { mutableStateOf(two(at.minute)) }
+    fun tell() = set(LocalTime(hour.toIntOrNull() ?: 0, minute.toIntOrNull() ?: 0))
+    @Composable fun field(text: String, tag: String, said: String, most: Int, modifier: Modifier, put: (String) -> Unit) = OutlinedTextField(TextFieldValue(text, TextRange(text.length)), { val now = digits(text, it.text); if (now != text && (now.toIntOrNull() ?: 0) <= most) put(now) },
+        modifier.width(76.dp).testTag(tag).semantics { contentDescription = said }, textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        field(hour, "hour", w.hour, 23, Modifier) { hour = it; tell(); if (it.length > 1 || (it.toIntOrNull() ?: 0) > 2) next.requestFocus() }
+        Text(":", style = MaterialTheme.typography.titleLarge)
+        field(minute, "minute", w.minute, 59, Modifier.focusRequester(next)) { minute = it; tell() }
     }
 }
 
@@ -147,5 +188,9 @@ private fun Later(withNone: Boolean, chosen: (String?) -> Unit) {
 @Composable
 fun DayPick(first: LocalDate, close: () -> Unit, go: String, chosen: (LocalDate) -> Unit) {
     val state = rememberDatePickerState(first.toEpochDays() * 86_400_000L)
-    DatePickerDialog(close, { TextButton({ state.selectedDateMillis?.let { chosen(LocalDate.fromEpochDays((it / 86_400_000L).toInt())) } }) { Text(go) } }, dismissButton = { TextButton(close) { Text(LocalWords.current.cancel) } }) { DatePicker(state, showModeToggle = false) }
+    DatePickerDialog(close, { TextButton({ state.selectedDateMillis?.let { chosen(LocalDate.fromEpochDays((it / 86_400_000L).toInt())) } }) { Text(go) } }, dismissButton = { TextButton(close) { Text(LocalWords.current.cancel) } }) {
+        // Held sideways there is no room for a headline, and the days are scrolled.
+        val low = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 520.dp
+        if (low) DatePicker(state, Modifier.verticalScroll(rememberScrollState()), title = null, headline = null, showModeToggle = false) else DatePicker(state, showModeToggle = false)
+    }
 }

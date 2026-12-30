@@ -1,10 +1,26 @@
 name: Build
-# The Android app, the code of the iPhone app as far as Linux can compile it, and the tests. A Mac: only `e2e-ios`.
-on: { push: { branches: [main] } }
+# A push to main builds the Android app and runs the tests. Compiling the iPhone's Kotlin is the slow
+# half: it runs when this workflow is started by hand, and nightly once this file is on main. A Mac: only `e2e-ios`.
+on:
+  push: { branches: [main] }
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: main, cancel-in-progress: true }
+concurrency: { group: main-${{ github.event_name }}, cancel-in-progress: true }
 jobs:
   phones:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: '17', cache: gradle }
+      - run: ./gradlew :androidApp:assembleRelease :shared:linuxX64Test :androidApp:testDebugUnitTest
+  ios:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -14,5 +30,4 @@ jobs:
         with: { distribution: temurin, java-version: '17', cache: gradle }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: ~/.konan, key: "konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}" }
-      - run: ./gradlew :androidApp:assembleRelease :ui:compileKotlinIosSimulatorArm64 :ui:compileKotlinIosArm64
-      - run: ./gradlew :shared:linuxX64Test :androidApp:testDebugUnitTest
+      - run: ./gradlew :ui:compileKotlinIosSimulatorArm64 :ui:compileKotlinIosArm64

@@ -3,6 +3,7 @@ package im.savy.app.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,7 +103,8 @@ fun Composer(space: Space, room: Int, root: Int, tight: Boolean, among: List<Cal
     val level = speech?.level?.collectAsState() ?: remember { mutableStateOf(0f) }; val scope = rememberCoroutineScope(); var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
     val mic = micAsk { may -> if (may) speech?.start(space.site, box) else speech?.refused(box, "denied") }
     LaunchedEffect(edit?.message?.id) { if (edit != null) { delay(80); runCatching { focus.requestFocus() } } }
-    fun put(now: TextFieldValue) { value = now; if (edit != null) space.edits.update { all -> all[place]?.let { all + (place to it.copy(text = now.text)) } ?: all } else space.drafts[place] = now.text }
+    // The keyboard says once more what stands there when it goes: words already sent must not become a draft again.
+    fun put(now: TextFieldValue) { val same = now.text == value.text; value = now; if (same) return; if (edit != null) space.edits.update { all -> all[place]?.let { all + (place to it.copy(text = now.text)) } ?: all } else space.drafts[place] = now.text }
     // Written there while the box was not on the screen.
     LaunchedEffect(box) { (if (edit != null) edit.text else space.drafts[place])?.let { if (it != value.text) value = TextFieldValue(it, TextRange(it.length)) } }
     // Another text stands in this box now: what was said belongs to the one before.
@@ -126,12 +128,15 @@ fun Composer(space: Space, room: Int, root: Int, tight: Boolean, among: List<Cal
     fun press() { if (!runs) go() else if (!sends) { sends = true; scope.launch { try { if (speech!!.finish() && boxNow == box && (value.text.isNotBlank() || files.isNotEmpty() || edit?.message?.files?.isNotEmpty() == true)) goes() } finally { sends = false } } } }
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
         if (unread) Line(words.leftOut)
-        if (offered.isNotEmpty()) Column(Modifier.padding(horizontal = 10.dp).fillMaxWidth().heightIn(max = if (tight) 96.dp else 232.dp).clip(RoundedCornerShape(20.dp)).background(colours.surfaceVariant).verticalScroll(rememberScrollState()).padding(vertical = 4.dp).testTag("calls")) {
+        // Sideways over the keyboard there is one line for them, or the box itself would have no room.
+        if (offered.isNotEmpty() && tight) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp).testTag("calls"), Arrangement.spacedBy(6.dp)) {
+            for (one in offered) Row(Modifier.clip(CircleShape).background(colours.surfaceVariant).clickable(role = Role.Button) { call(one) }.heightIn(min = 40.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { Text(one.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1); if (one.isAi) AiSign() }
+        }
+        else if (offered.isNotEmpty()) Column(Modifier.padding(horizontal = 10.dp).fillMaxWidth().heightIn(max = 232.dp).clip(RoundedCornerShape(20.dp)).background(colours.surfaceVariant).verticalScroll(rememberScrollState()).padding(vertical = 4.dp).testTag("calls")) {
             for (one in offered) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { call(one) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 5.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 if (one.id > 0) Face(one.name, one.id, 32.dp, photo = one.avatar) else Box(Modifier.size(32.dp).clip(CircleShape).background(colours.primaryContainer), Alignment.Center) { Sign(Signs.people, 19.dp, colours.onPrimaryContainer) }
-                Text(one.name, Modifier.weight(1f, false), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f, false)) { Text(one.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); if (one.note.isNotEmpty()) Text(one.note, style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant) }
                 if (one.isAi) AiSign()
-                if (one.note.isNotEmpty()) Text(one.note, style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
             }
         }
         // One field holds it all: what is added, what is written, and the way out.

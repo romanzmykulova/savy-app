@@ -91,7 +91,7 @@ import kotlinx.datetime.LocalDateTime
 
 /** The rooms of the open company, the one with the newest message first. */
 @Composable
-fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Unit, room: (Int) -> Unit, lead: (Int, Int, Int) -> Unit, write: () -> Unit) {
+fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Unit, room: (Int) -> Unit, lead: (Int, Int, Int) -> Unit, thread: (Int, Int) -> Unit, write: () -> Unit) {
     val words = LocalWords.current; val w = words.rooms
     val list by space.chat.list.collectAsState(); val known by space.chat.known.collectAsState(); val offline by space.chat.offline.collectAsState()
     val spaces by savy.spaces.collectAsState()
@@ -157,7 +157,7 @@ fun RoomsScreen(savy: Savy, space: Space, company: Company, companies: () -> Uni
                     if (q.isBlank() && filter == "threads") {
                         val all = threads
                         if (all == null) item("wait") { Said(if (offline) words.noAnswerNow else words.loading) } else if (all.threads.isEmpty()) item("none") { Said(w.noThreads) }
-                        items(all?.threads.orEmpty(), { "t${it.root.id}" }) { t -> ThreadRow(t, list.people) { lead(t.room.id, t.root.id, 0) } }
+                        items(all?.threads.orEmpty(), { "t${it.root.id}" }) { t -> ThreadRow(t, list.people) { thread(t.room.id, t.root.id) } }
                         if (all?.more == true) item("more") { TextButton({ if (!busy) { busy = true; scope.launch { space.chat.doors.threads(true); busy = false } } }, Modifier.fillMaxWidth()) { Text(w.more) } }
                         return@LazyColumn
                     }

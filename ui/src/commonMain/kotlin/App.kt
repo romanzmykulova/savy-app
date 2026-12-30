@@ -115,7 +115,7 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
                             place[0] == "sum" -> SumScreen(there, place[1].toInt(), place[2].toInt(), place[3].toInt(), away) { r, t, m -> if (on) lead(r, t, m) }
                             place[0] == "task" -> TaskScreen(there, place[1].toInt(), place[2].toInt(), away)
                             place[0] == "new" -> NewScreen(there, place[1].toInt(), away) { if (on) path = "room/$it" }
-                            else -> RoomsScreen(savy, there, its, companies = { if (on) go("companies") }, room = { if (on) go("room/$it") }, lead = { r, t, m -> if (on) lead(r, t, m) }, write = { if (on) go("new/0") })
+                            else -> RoomsScreen(savy, there, its, companies = { if (on) go("companies") }, room = { if (on) go("room/$it") }, lead = { r, t, m -> if (on) lead(r, t, m) }, thread = { r, t -> if (on) go("thread/$r/$t") }, write = { if (on) go("new/0") })
                         }
                     } }
                 } }
