@@ -107,7 +107,7 @@ fun Wave(level: () -> Float, tint: Color = MaterialTheme.colorScheme.primary) = 
 fun CallNote(call: Call, c: Calling, elsewhere: (() -> Unit)? = null, allow: () -> Unit) {
     val w = LocalWords.current.talk; val colours = MaterialTheme.colorScheme; val v = if (elsewhere != null) "elsewhere" else c.view; if (v.isEmpty()) return
     val (lead, say) = if (elsewhere != null) w.says.getValue(v) else saysOf(c)
-    val act = when (v) { "busy" -> w.tell; "free" -> w.talk; "denied" -> w.allow; "none", "other", "away", "said" -> w.retry; "over" -> if (c.ended == "taken_over") w.talkHere else w.again; "elsewhere" -> w.talkHere; else -> "" }
+    val act = when (v) { "busy" -> w.tell; "free" -> w.talk; "denied" -> w.allow; "none", "running", "other", "away", "said" -> w.retry; "over" -> if (c.ended == "taken_over") w.talkHere else w.again; "elsewhere" -> w.talkHere; else -> "" }
     Column(Modifier.fillMaxWidth().background(if (v in calm) colours.primaryContainer else warning()).padding(start = 16.dp, end = 6.dp, top = 7.dp, bottom = if (act.isEmpty()) 7.dp else 0.dp).testTag("call-note")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(lead) }; if (lead.isNotEmpty() && say.isNotEmpty()) append(" "); append(say) }, Modifier.weight(1f).padding(vertical = 3.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = colours.onSurface)

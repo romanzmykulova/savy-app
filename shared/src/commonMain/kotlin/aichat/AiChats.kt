@@ -324,6 +324,11 @@ class AiChats(private val site: Site, private val folder: Folder, private val sc
     /** A first page read anew over what stands there. */
     fun over(was: AiList, now: AiList): AiList { val ids = now.chats.map { it.id }.toSet() + now.meta.absent; val rest = if (now.meta.next.isEmpty()) emptyList() else was.chats.filter { it.id !in ids }; return AiList(now.chats + rest, now.meta.copy(next = if (rest.isEmpty()) now.meta.next else was.meta.next, absent = emptyList())) }
 
+    private var held: Pair<String, AiList>? = null
+    /** The list of a project, a filter or a search as it stood when it was left; null = it was another one. */
+    fun kept(of: String): AiList? = held?.takeIf { it.first == of }?.second
+    fun keep(of: String, list: AiList?) { if (list != null) held = of to list }
+
     private val chosen = MutableStateFlow(folder.load<AiScope>(SCOPE) ?: AiScope())
     /** Which chats the list shows, on this phone. */
     val shows: StateFlow<AiScope> = chosen

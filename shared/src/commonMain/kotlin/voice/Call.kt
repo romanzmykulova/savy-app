@@ -18,8 +18,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.Clock
 
-/** Where a talk was asked for: the box of a room ([root] 0) or of a thread, or an AI chat ([room] 0); [talk] = its chat, 0 = none yet. */
-data class Spot(val company: String, val room: Int, val root: Int, val talk: Int = 0)
+/** Where a talk was asked for: the box of a room ([root] 0) or of a thread, or an AI chat ([room] 0); [talk] = its chat, 0 = none yet. [with] = the AI colleague of a talk that has no other place yet: what is said of one is not said under another. */
+data class Spot(val company: String, val room: Int, val root: Int, val talk: Int = 0, val with: Int = 0)
 
 /** What a call is asked for with. */
 sealed interface How {
@@ -42,7 +42,7 @@ enum class Wire { UP, LOST, DEAD }
 /** The call as a screen shows it. */
 data class Calling(
     val spot: Spot? = null, val step: Step = Step.IDLE, /** Whom it is with. */ val name: String = "", val call: Int = 0,
-    /** Why there is none: denied | none | other | busy | wait | free | away | said ([message], the CRM's words). */
+    /** Why there is none: denied | none | running (another call of the person's) | other | busy | wait | free | away | said ([message], the CRM's words). */
     val note: String = "", val message: String = "",
     /** How the last one ended, until its person goes on. [worded] = something of it stands in the chat. */
     val ended: String = "", val worded: Boolean = false,
@@ -142,6 +142,8 @@ class Call(on: CoroutineDispatcher, private val mic: Microphone, val speaker: Sp
 
         suspend fun dial() {
             if (talks.boot.value?.busy == true) { talks.look(); if (!mine) return; if (talks.boot.value?.busy == true && how !is How.Take) return refuse("busy") }
+            // Without a place of its own the CRM would answer with the call that runs elsewhere, whomever that is with.
+            if (how is How.Plain) { talks.look(); if (!mine) return; if (talks.boot.value?.live != null) return refuse("running") }
             // Once asked for, both are waited for, whoever gave up meanwhile: else they would stay on and nobody would know.
             hasSpeaker = withContext(NonCancellable) { speaker.open(now.value.name, this@One) }
             if (!mine) { if (hasSpeaker) speaker.close(this); return }; if (!hasSpeaker) return refuse("other")
@@ -165,7 +167,7 @@ class Call(on: CoroutineDispatcher, private val mic: Microphone, val speaker: Sp
                 else -> refuse("away")
             }
             direct = t.direct; talks.began(); talks.calling = t.talk; t.thread?.let { talks.put(t.talk, it) }
-            tell { it.copy(call = t.call, spot = spot.copy(talk = t.talk, root = t.thread?.let { x -> if (x.inRoom) 0 else x.root } ?: spot.root), name = t.thread?.name?.ifEmpty { null } ?: it.name) }
+            tell { it.copy(call = t.call, spot = spot.copy(talk = t.talk, with = 0, root = t.thread?.let { x -> if (x.inRoom) 0 else x.root } ?: spot.root), name = t.thread?.name?.ifEmpty { null } ?: it.name) }
             connect(t)
         }
 
@@ -303,7 +305,7 @@ class Call(on: CoroutineDispatcher, private val mic: Microphone, val speaker: Sp
             "dead" -> start(l.talks, c.spot!!, on(l, c))
             "over" -> if (c.ended == "taken_over") start(l.talks, c.spot!!, How.Take(c.name, c.call)) else start(l.talks, c.spot!!, on(l, c))
             // Its chat is there already: it goes on in it.
-            "free", "denied", "none", "other", "away", "said" -> if ((l.how is How.About || l.how is How.Plain) && c.spot?.talk ?: 0 > 0) start(l.talks, c.spot!!, How.On(c.name)) else start(l.talks, l.spot, l.how)
+            "free", "denied", "none", "running", "other", "away", "said" -> if ((l.how is How.About || l.how is How.Plain) && c.spot?.talk ?: 0 > 0) start(l.talks, c.spot!!, How.On(c.name)) else start(l.talks, l.spot, l.how)
         }
     } }
 

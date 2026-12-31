@@ -136,20 +136,22 @@ private fun families(rows: List<AiChat>, known: Map<Int, Child>, opened: Map<Int
 @Composable
 fun AiListScreen(savy: Savy, space: Space, back: () -> Unit, chat: (Int) -> Unit, new: () -> Unit) {
     val words = LocalWords.current; val a = words.aiChats; val ai = space.aiChats; val list by ai.list.collectAsState(); val known by ai.known.collectAsState(); val offline by ai.offline.collectAsState(); val seen by savy.isSeen.collectAsState(); val read by ai.seenTo.collectAsState(); val people = space.chat.list.collectAsState().value.people
-    var q by rememberSaveable { mutableStateOf("") }; var filter by rememberSaveable { mutableStateOf("") }; var found by remember { mutableStateOf<AiList?>(null) }; var hits by remember { mutableStateOf<List<AiHit>>(emptyList()) }; var searching by remember { mutableStateOf(false) }
+    var q by rememberSaveable { mutableStateOf("") }; var filter by rememberSaveable { mutableStateOf("") }; val scoped by ai.shows.collectAsState(); val project = scoped.project; val which = "$project $filter ${q.trim()}"; var found by remember { mutableStateOf(ai.kept(which)) }; var hits by remember { mutableStateOf<List<AiHit>>(emptyList()) }; var searching by remember { mutableStateOf(false) }
     val opened = remember { mutableStateMapOf<Int, Boolean>() }; val scope = rememberCoroutineScope(); var busy by remember { mutableStateOf(false) }; val at = rememberLazyListState()
     LaunchedEffect(seen) { while (seen) { ai.refresh(); ai.look(); delay(if (ai.list.value.chats.any { it.works }) 8_000 else 30_000) } }
     // What is typed asks the CRM: names first, then what was written.
     // Those that wait for the person stand before all others, of whatever project: the line under the rooms counts the same ones.
     val foot by ai.foot.collectAsState(); val waiting = foot.chats.filter { it.state == "asks" || it.state == "wrote" && read[it.id]?.let { to -> to < it.at } == true }; val working = foot.chats.filter { it.state == "works" }; val onlyWorks = filter == WORKS
-    val scoped by ai.shows.collectAsState(); val project = scoped.project; var picks by remember { mutableStateOf(false) }
+    var picks by remember { mutableStateOf(false) }
     LaunchedEffect(q.trim(), filter, project, seen) {
         if (!seen) return@LaunchedEffect
         hits = emptyList(); if (onlyWorks || q.isBlank() && filter.isEmpty() && project == 0) { found = null; searching = false; return@LaunchedEffect }
-        searching = true; if (q.isNotBlank()) delay(300)
-        found = ai.find(q, filter, project = project); if (q.isNotBlank()) hits = ai.hits(q, project).orEmpty(); searching = false
+        // What stood here of another project is not this one's.
+        found = ai.kept(which); searching = true; if (q.isNotBlank()) delay(300)
+        ai.find(q, filter, known = found?.chats.orEmpty().map { it.id }, project = project)?.let { now -> found = found?.let { ai.over(it, now) } ?: now; ai.keep(which, found) }
+        if (q.isNotBlank()) hits = ai.hits(q, project).orEmpty(); searching = false
         // Who works there changes while one looks.
-        while (true) { delay(if (found?.chats?.any { it.works } == true) 8_000 else 30_000); ai.find(q, filter, known = found?.chats.orEmpty().map { it.id }, project = project)?.let { now -> found = found?.let { ai.over(it, now) } ?: now } }
+        while (true) { delay(if (found?.chats?.any { it.works } == true) 8_000 else 30_000); ai.find(q, filter, known = found?.chats.orEmpty().map { it.id }, project = project)?.let { now -> found = found?.let { ai.over(it, now) } ?: now; ai.keep(which, found) } }
     }
     val asks = q.isNotBlank() || filter.isNotEmpty() || project != 0; val rows = if (asks) found?.chats.orEmpty() else list.chats
     val known2 by ai.below.collectAsState(); LaunchedEffect(rows, seen) { if (seen) ai.standings(rows) }
@@ -166,7 +168,7 @@ fun AiListScreen(savy: Savy, space: Space, back: () -> Unit, chat: (Int) -> Unit
             item("search") { SearchField(q, a.search, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) { q = it } }
             item("filters") { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { if (working.isNotEmpty() || onlyWorks) Filter(a.working, working.size, onlyWorks, "ai-works") { filter = if (onlyWorks) "" else WORKS }; for ((id, said) in listOf("" to a.all, "mine" to a.mine, "shared" to a.shared, "private" to a.private)) Filter(said, 0, filter == id, "ai-" + id.ifEmpty { "all" }) { filter = if (filter == id) "" else id } } }
             if (waiting.isNotEmpty() && q.isBlank() && filter.isEmpty()) { item("w") { Heading(a.waits(waiting.size)) }; items(waiting, { "w${it.id}" }) { one -> ShortRow(one, if (one.state == "asks") a.brief.getValue("asks") else a.brief.getValue("wrote_to_parent"), Dot.WAITS, words) { chat(one.id) } }; item("w-") { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant) } }
-            if (onlyWorks) items(working, { "b${it.id}" }) { one -> ShortRow(one, "", Dot.WORKS, words) { chat(one.id) } }
+            if (onlyWorks) items(working.filter { matches(it.title, q) }, { "b${it.id}" }) { one -> ShortRow(one, "", Dot.WORKS, words) { chat(one.id) } }
             else for (f in all) {
                 item("c${f.chat.id}") { ChatRow(space, f.chat, people, ai.isNew(f.chat, read)) { chat(f.chat.id) } }
                 items(f.under, { if (it.chat != null) "c${it.chat.id}" else "r${it.parent}" }) { u ->
@@ -174,9 +176,9 @@ fun AiListScreen(savy: Savy, space: Space, back: () -> Unit, chat: (Int) -> Unit
                     else RestRow(a.rest(u.rest), u.deep, opened[u.parent] == true) { opened[u.parent] = opened[u.parent] != true }
                 }
             }
-            if (next.isNotEmpty() && !onlyWorks) item("more") { TextButton({ if (!busy) { busy = true; scope.launch { if (!asks) ai.more() else { val was = found; ai.find(q, filter, next, project = project)?.let { p -> if (found === was) found = AiList(was?.chats.orEmpty() + p.chats.filter { c -> was?.chats.orEmpty().none { it.id == c.id } }, p.meta) } }; busy = false } } }, Modifier.fillMaxWidth()) { Text(words.rooms.more) } }
+            if (next.isNotEmpty() && !onlyWorks) item("more") { TextButton({ if (!busy) { busy = true; scope.launch { if (!asks) ai.more() else { val was = found; ai.find(q, filter, next, project = project)?.let { p -> if (found === was) found = AiList(was?.chats.orEmpty() + p.chats.filter { c -> was?.chats.orEmpty().none { it.id == c.id } }, p.meta).also { ai.keep(which, it) } } }; busy = false } } }, Modifier.fillMaxWidth()) { Text(words.rooms.more) } }
             if (hits.isNotEmpty()) { item("h") { Heading(a.said) }; items(hits, { "m${it.message}" }) { h -> HitLine(h, words) { chat(h.chat) } } }
-            if (if (onlyWorks) working.isEmpty() else rows.isEmpty() && hits.isEmpty()) item("none") { Text(if (searching) words.loading else if (offline) words.noAnswerNow else if (asks) a.nothing else a.none, Modifier.fillMaxWidth().padding(32.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
+            if (if (onlyWorks) working.none { matches(it.title, q) } else rows.isEmpty() && hits.isEmpty()) item("none") { Text(if (searching) words.loading else if (offline) words.noAnswerNow else if (asks) a.nothing else a.none, Modifier.fillMaxWidth().padding(32.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
         }
     }
     if (picks) Choose(space, a.which, projects = true, people = false, first = listOf(Triple(Signs.folder, a.allProjects) { ai.choose(AiScope()); picks = false }, Triple(Signs.talk, a.noProject) { ai.choose(AiScope(NONE)); picks = false }), close = { picks = false }) { _, p -> if (p != null) ai.choose(AiScope(p.id, p.title)); picks = false }

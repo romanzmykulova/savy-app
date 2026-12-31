@@ -206,9 +206,9 @@ fun NewScreen(space: Space, person: Int, toCall: () -> Unit, back: () -> Unit, m
         }
     }
     // One AI colleague alone: one talks with them at once, nothing has to be written first.
-    val call = LocalCall.current; val c = call?.state?.collectAsState()?.value ?: Calling(); val boot by space.talks.boot.collectAsState(); val spot = Spot(space.now.value.address, 0, 0); var whom by remember { mutableStateOf(false) }
+    val call = LocalCall.current; val c = call?.state?.collectAsState()?.value ?: Calling(); val boot by space.talks.boot.collectAsState(); var whom by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { space.talks.look() }
-    val alone = if (people.size == 1 && ai.size == 1 && !open && project == 0 && name.isBlank()) ai[0] else 0; val others = LocalPhoning.current?.state?.collectAsState()?.value?.on == true
+    val alone = if (people.size == 1 && ai.size == 1 && !open && project == 0 && name.isBlank()) ai[0] else 0; val others = LocalPhoning.current?.state?.collectAsState()?.value?.on == true; val spot = Spot(space.now.value.address, 0, 0, with = alone)
     val dial = micAsk { may -> val how = How.Plain(alone, nameOf(alone)); if (call != null && alone > 0) { if (!may) call.refused(space.talks, spot, how) else call.begin(space.talks, spot, how) } }
     if (whom && alone > 0) Whom(space, 0, Callable(alone, nameOf(alone), "", list.people[alone]?.avatar.orEmpty(), true), 0, { whom = false }) { whom = false; dial() }
     Page({ Bar(w.newChat, back = back, end = {

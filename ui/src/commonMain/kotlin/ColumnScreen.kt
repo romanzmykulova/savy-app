@@ -250,11 +250,11 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     }, task = { page("task/$room/${it.id}") }) { asked = null } }
     // A talk begins under the first message of a thread, or at the newest of the room.
     val call = LocalCall.current; val c = call?.state?.collectAsState()?.value ?: Calling(); val boot by space.talks.boot.collectAsState(); var whom by remember { mutableStateOf(false) }; var with by remember { mutableStateOf<How?>(null) }
-    val from = if (root > 0) root else column.messages.lastOrNull { it.kind == "text" && it.root == 0 && !it.deleted }?.id ?: if (boot?.anywhere == true) column.messages.lastOrNull { it.kind == "event" && it.root == 0 }?.id ?: 0 else 0
+    val from = if (root > 0) root else column.messages.lastOrNull { it.kind == "text" && it.root == 0 && !it.deleted }?.id ?: if (boot?.anywhere == true && column.fresh) column.messages.lastOrNull { it.kind == "event" && it.root == 0 }?.id ?: 0 else 0
     // The AI colleague one is alone with here.
     val alone = if (about?.direct == true && about.people == 2) about.faces.firstOrNull { it != me && list.people[it]?.isAi == true } ?: 0 else 0
     // Nothing at all stands here yet: a talk of its own, among the AI chats.
-    val spot = if (alone > 0 && from == 0) Spot(company.address, 0, 0) else Spot(company.address, room, root)
+    val spot = if (alone > 0 && from == 0) Spot(company.address, 0, 0, with = alone) else Spot(company.address, room, root)
     val dial = micAsk { may -> if (call != null) { val how = with; if (!may) call.refused(space.talks, spot, how) else if (how != null) { with = null; call.begin(space.talks, spot, how) } else call.mend() } }
     LaunchedEffect(room, column.fresh, boot != null, seen) { if (column.fresh && boot != null && seen) space.talks.list(room) }
     fun about(id: Int, name: String): How = if (from == 0) How.Plain(id, name) else How.About(id, name, from)
@@ -290,7 +290,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
         if (root == 0) unsent.firstOrNull { it.room == room && it.root > 0 && !it.also && it.refused.isNotEmpty() }?.let { lost -> Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { thread(lost.root) }) { Line(w.replyLost, Signs.reply) } }
         if (about != null && about.can.write && !about.inside) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) { Text(w.notInside, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium); TextButton({ scope.launch { chat.doors.join(room) } }, Modifier.testTag("join")) { Text(w.join) } }
         if (about?.can?.write == false) Text(if (about.archived && about.last != null || room in guests) w.isArchived else words.closed, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(16.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Composer(space, room, root, tight, voice = if (call == null || boot == null || about == null || about.direct && (alone == 0 || boot?.anywhere != true) || about.archived || from == 0 && alone == 0 || LocalPhoning.current?.state?.collectAsState()?.value?.on == true) null else Voice(true, if (c.on) words.talk.toCall else words.talk.talk) {
+        else Composer(space, room, root, tight, voice = if (call == null || boot == null || about == null || about.direct && (alone == 0 || boot?.anywhere != true) || about.archived || from == 0 && (alone == 0 || !column.fresh) || LocalPhoning.current?.state?.collectAsState()?.value?.on == true) null else Voice(true, if (c.on) words.talk.toCall else words.talk.talk) {
             // Alone with one: nobody to choose. What a first talk says of itself is said all the same.
             if (c.on) savy.toCall() else if (alone > 0 && boot?.first != true) { with = about(alone, list.people[alone]?.name.orEmpty()); dial() } else whom = true },
             note = if (call != null && c.spot == spot && c.view.isNotEmpty()) ({ CallNote(call, c, allow = dial) }) else null) { text, files, also ->

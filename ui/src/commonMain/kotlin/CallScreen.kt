@@ -368,12 +368,13 @@ fun CallButton(space: Space, room: Room?) {
 @Composable
 fun CallNew(space: Space, title: String, room: suspend () -> Int, made: (Int) -> Unit) {
     val phoning = LocalPhoning.current ?: return; val may by space.rings.offered.collectAsState(); if (!may) return
-    val s by phoning.state.collectAsState(); val w = LocalWords.current.calls; val open = caller(); val scope = rememberCoroutineScope(); var asks by rememberSaveable { mutableStateOf(false) }; var busy by remember { mutableStateOf(false) }; var ready by remember { mutableIntStateOf(0) }
-    // The phone may still ask for the microphone: this page has to wait for its answer.
+    val s by phoning.state.collectAsState(); val w = LocalWords.current.calls; val say = LocalToasts.current; var asks by rememberSaveable { mutableStateOf(false) }; var busy by remember { mutableStateOf(false) }; var ready by remember { mutableIntStateOf(0) }; var wish by remember { mutableStateOf<(suspend () -> Unit)?>(null) }
+    // The microphone first: nothing is made for a call that cannot be. Then it goes on also when this page changes.
+    val go = micAsk { may -> val does = wish; wish = null; if (!may) say.say(w.says.getValue("denied").second) else if (does != null) { busy = true; space.chat.scoped { does(); busy = false } } }
     LaunchedEffect(s.at, s.want.room, ready) { if (ready > 0 && s.at != At.IDLE && s.want.room == ready) made(ready) }
     if (s.on) return
     Tap(Signs.ear, w.callThem, Modifier.testTag("call")) { if (!busy) asks = true }
-    if (asks) RingWhom(space, 0, null, { asks = false }, Room(title = title, direct = true)) { _, written -> asks = false; busy = true; scope.launch { val id = room(); busy = false; if (id > 0) { ready = id; open(space, Want(id, written = written, direct = true, title = title)) } } }
+    if (asks) RingWhom(space, 0, null, { asks = false }, Room(title = title, direct = true)) { _, written -> asks = false; wish = { val id = room(); if (id > 0) { ready = id; phoning.open(space, Want(id, written = written, direct = true, title = title)) } }; go() }
 }
 
 /** Whom to ring at, and whether it is written down. In a direct it rings at everybody; [call] = into the call that runs. */

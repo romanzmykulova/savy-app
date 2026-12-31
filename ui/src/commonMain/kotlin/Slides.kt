@@ -73,8 +73,8 @@ fun Slides(at: SeekableTransitionState<Place>, now: Place, back: () -> Unit, dra
         try { finger.collect { held = it.progress }; back() } catch (e: CancellationException) { throw e } finally { held = null }
     }
     // Not from the edge alone: a finger drawn to the right anywhere takes the page along. What itself moves sideways (a table, a row of filters) comes first.
-    val wide = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1); var drawnBy by remember { mutableStateOf(0f) }; val flick = with(LocalDensity.current) { 500.dp.toPx() }; val leaves by rememberUpdatedState(back)
-    val drags = Modifier.draggable(rememberDraggableState { drawnBy += it; held = (drawnBy / wide).takeIf { by -> by > 0f } }, Orientation.Horizontal, now.under != null && !quietOf(at, now) || held != null, onDragStarted = { drawnBy = 0f }, onDragStopped = { speed -> val far = held ?: 0f; if (far > 0f && (speed > flick || far > 0.35f && speed > -flick)) leaves(); held = null })
+    val wide = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1); var drawnBy by remember { mutableStateOf(0f) }; var drawnOf by remember { mutableStateOf(now) }; val here by rememberUpdatedState(now); val flick = with(LocalDensity.current) { 500.dp.toPx() }; val leaves by rememberUpdatedState(back)
+    val drags = Modifier.draggable(rememberDraggableState { drawnBy += it; held = (drawnBy / wide).takeIf { by -> by > 0f && drawnOf == here } }, Orientation.Horizontal, now.under != null && !quietOf(at, now) || held != null, onDragStarted = { drawnBy = 0f; drawnOf = here }, onDragStopped = { speed -> val far = held ?: 0f; if (far > 0f && drawnOf == here && (speed > flick || far > 0.35f && speed > -flick)) leaves(); held = null })
     val under = now.under; val by = held
     if (by != null && under != null) LaunchedEffect(by) { at.seekTo(by.coerceIn(0f, 1f), under) }
     else LaunchedEffect(now) {
