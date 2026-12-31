@@ -15,9 +15,20 @@ def led(what, body=None): return json.loads(urllib.request.urlopen(urllib.reques
 def run(c): return subprocess.run(c, shell=True, capture_output=True, text=True, timeout=300)
 def node(tag): return next((n for n in nodes() if n.get("resource-id") == tag), None)
 def says():
-    n = node("call-says")
+    """The words of the call's line, or of the note that stands in its place. The line itself has no id: a screen reader hears it as one sentence."""
+    n = node("call")
     if n is None: n = node("call-note")
     return "" if n is None else " ".join(t for m in n.iter("node") for t in (m.get("content-desc"), m.get("text")) if t)
+def calm(): shell("cmd connectivity airplane-mode disable"); shell("cmd statusbar collapse"); shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard")
+def part(name):
+    """A step that leaves nothing of itself to the next one."""
+    def run(f):
+        def whole():
+            calm(); time.sleep(1)
+            try: return f()
+            finally: calm()
+        step(name)(whole)
+    return run
 def until(what, yes, seconds=20):
     end = time.time() + seconds
     while not yes():
@@ -66,16 +77,16 @@ chcon u:object_r:system_file:s0 /data/local/tmp/hosts; chmod 644 /data/local/tmp
     people = mgr.ask("GET", "rooms")["people"].values(); anna = next((p["id"] for p in people if p["name"] == "Anna"), 0); led("set", {"room": room, "agent": anna}); launch(); find(tag="rooms", seconds=40); time.sleep(5); note(f"anna {anna}; {texts()[:12]}")
 
 
-@step("01 a talk: the microphone's sound goes out, the voice comes out")
+@part("01 a talk: the microphone's sound goes out, the voice comes out")
 def _():
     global rate; open_room(NAME); hide_keyboard(); time.sleep(3); picture("room"); talk(); time.sleep(2); picture("listens"); rate = frames(); note(f"frames a second {rate}; {held()}"); assert 23 <= rate <= 27, rate
-    led("count"); began = time.time(); speak(6); until("speaking", lambda: "peak" in says(), 8); picture("speaks"); until("all heard", lambda: heard()[0] >= 5900, 15); ms, n = heard(); took = time.time() - began
+    led("count"); began = time.time(); speak(6); until("speaking", lambda: "Speaking" in says(), 8); picture("speaks"); until("all heard", lambda: heard()[0] >= 5900, 15); ms, n = heard(); took = time.time() - began
     note(f"heard {ms} ms of 6000 in {took:.1f} s, told {n} times"); assert 5900 <= ms <= 6100 and took > 5.5, (ms, took)
 
 
-@step("02 interrupted, muted, the way of the sound, a value")
+@part("02 interrupted, muted, the way of the sound, a value")
 def _():
-    led("count"); speak(10); until("speaking", lambda: "peak" in says(), 8); time.sleep(2); tap(tag="interrupt"); until("cut", lambda: any("stop" in str(x[1]) for x in led("state")["said"]), 5); ms, _ = heard(); note(f"cut after {ms} ms"); assert 1000 < ms < 6000, ms; time.sleep(2); picture("cut")
+    led("count"); speak(10); until("speaking", lambda: "Speaking" in says(), 8); time.sleep(2); tap(tag="interrupt"); until("cut", lambda: any("stop" in str(x[1]) for x in led("state")["said"]), 5); ms, _ = heard(); note(f"cut after {ms} ms"); assert 1000 < ms < 6000, ms; time.sleep(2); picture("cut")
     tap(tag="call-mute"); time.sleep(1); r = frames(); picture("muted"); assert r == 0, r; tap(tag="call-mute"); time.sleep(1); r = frames(); assert r > 20, r
     for _ in range(2):
         if node("sound") is None: note("one way of the sound alone"); break
@@ -83,35 +94,40 @@ def _():
     speak(2, "Kc%2024%20000"); time.sleep(4); picture("value"); tap(tag="yes"); until("yes", lambda: any('"answer"' in str(x[1]) for x in led("state")["said"]), 5)
 
 
-@step("03 the screen locked for a minute, Home: it goes on")
+@part("03 the screen locked for a minute, Home: it goes on")
 def _():
     shell("input keyevent KEYCODE_SLEEP"); time.sleep(20); r = frames(); led("count"); speak(4); time.sleep(8); ms, _ = heard(); time.sleep(28); again = frames(); note(f"locked: frames {r} then {again}, heard {ms}; {held()}")
     shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); time.sleep(2); picture("unlocked"); assert r > 20 and again > 20 and ms > 3800, (r, again, ms)
     home(); time.sleep(3); r = frames(); shell("cmd statusbar expand-notifications"); time.sleep(2); picture("shade"); shell("cmd statusbar collapse"); assert r > 20, r; launch(); time.sleep(2)
 
 
-@step("04 ten seconds without a network, then a minute")
+@part("04 ten seconds without a network, then a minute")
 def _():
-    lines = led("state")["lines"]; shell("cmd connectivity airplane-mode enable"); until("no connection", lambda: "onnection" in says(), 40); picture("lost"); shell("cmd connectivity airplane-mode disable")
+    if node("call") is None: talk()
+    lines = led("state")["lines"]; shell("cmd connectivity airplane-mode enable"); until("no connection", lambda: "No connection" in says(), 40); picture("lost"); shell("cmd connectivity airplane-mode disable")
     until("on again", lambda: led("state")["lines"] > lines and led("state")["up"], 40); time.sleep(1); r = frames(); assert r > 20, r; picture("on-again"); back(); time.sleep(1); picture("bar"); tap(tag="call-bar"); time.sleep(1)
     shell("cmd connectivity airplane-mode enable"); until("dropped", lambda: "dropped" in says(), 100); picture("dropped"); note(f"dropped: {held()}"); shell("cmd connectivity airplane-mode disable"); time.sleep(12); tap(tag="call-mend"); until("again", lambda: led("state")["up"], 25); time.sleep(2); picture("again")
 
 
-@step("05 a call from outside holds it")
+@part("05 a call from outside holds it")
 def _():
+    launch(); time.sleep(2)
+    if not led("state")["up"]: talk()
     print(run("adb emu gsm call 5551234").stdout); time.sleep(5); picture("rings"); print(run("adb emu gsm accept 5551234").stdout); shell("input keyevent KEYCODE_CALL"); time.sleep(5); launch(); time.sleep(2); r = frames(3); picture("held"); note(f"held: frames {r}; {says()}")
     print(run("adb emu gsm cancel 5551234").stdout); time.sleep(6); picture("after-it")
     if node("call-mend") is not None: tap(tag="call-mend"); time.sleep(3)
     back_ = frames(); note(f"after it: frames {back_}; {says()}"); assert back_ > 20, back_
 
 
-@step("06 hung up in the notice: nothing is left")
+@part("06 hung up in the notice: nothing is left")
 def _():
+    launch(); time.sleep(2)
+    if not led("state")["up"]: talk()
     home(); shell("cmd statusbar expand-notifications"); time.sleep(2); n = next((n for n in nodes() if "hang up" in (n.get("text") + n.get("content-desc")).lower()), None); picture("notice"); assert n is not None, texts()[:40]
     shell("input tap %d %d" % middle(n)); until("bye", lambda: led("state")["ended"] == "bye", 10); shell("cmd statusbar collapse"); note(f"after: {nothing_left()}"); launch(); time.sleep(2); picture("ended")
 
 
-@step("07 hung up at once, Czech, large letters, sideways")
+@part("07 hung up at once, Czech, large letters, sideways")
 def _():
     launch(); to_list(); open_room(NAME); hide_keyboard(); talk(); hangs(); nothing_left()
     shell("settings put system font_scale 2.0"); shell(f"cmd locale set-app-locales {APP} --locales cs"); time.sleep(3); launch(); time.sleep(2); to_list(); open_room(NAME); hide_keyboard(); talk(); time.sleep(1); picture("cs-listens"); speak(4); time.sleep(2); picture("cs-speaks"); turn(1); time.sleep(3); picture("cs-sideways"); audit("cs sideways"); upright(); hangs()
