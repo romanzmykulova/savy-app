@@ -158,7 +158,7 @@ fun AiChatScreen(savy: Savy, space: Space, id: Int, on: Boolean, back: () -> Uni
 
     val at = rememberLazyListState(); var follows by rememberSaveable(id) { mutableStateOf(true) }; val below by remember { derivedStateOf { at.firstVisibleItemIndex > 0 || at.firstVisibleItemScrollOffset > 0 } }
     LaunchedEffect(at) { snapshotFlow { at.isScrollInProgress to (at.firstVisibleItemIndex == 0 && at.firstVisibleItemScrollOffset < 60) }.collect { (moves, end) -> if (moves) follows = end } }
-    val newest = rows?.firstOrNull()?.key; LaunchedEffect(newest) { if (newest != null && follows) at.scrollToItem(0) }
+    val newest = rows?.firstOrNull()?.key; LaunchedEffect(newest, now.works) { if (newest != null && follows) at.scrollToItem(0) }
     val top by remember { derivedStateOf { at.layoutInfo.totalItemsCount > 0 && (at.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= at.layoutInfo.totalItemsCount - 6 } }
     LaunchedEffect(top, now.more, now.fresh, now.messages.firstOrNull()?.id, offline) { if (top && now.more && now.fresh) ai.older(id) }
     LaunchedEffect(now.messages.lastOrNull(), now.answers, now.fresh, seen, on, follows) { if (on && seen && now.fresh && follows) ai.read(id) }
@@ -176,6 +176,7 @@ fun AiChatScreen(savy: Savy, space: Space, id: Int, on: Boolean, back: () -> Uni
     /** Words the AI never read go back where they were written. */
     fun takeBack(m: AiMessage) = ai.withdraw(id, m.id) { boxes.into[Where(space.now.value.address, place, 0)]?.invoke(m.md) ?: run { space.drafts[place] = listOf(space.drafts[place].orEmpty(), m.md).filter { it.isNotBlank() }.joinToString("\n") } }
 
+    val works: @Composable () -> Unit = { Working(now, who.ifEmpty { "AI" }) { if (now.children.any { it.state == "working" }) sure = true else ai.stop(id) } }
     Page({ Bar(chat.title.ifEmpty { a.chat(id) }, listOf(who, if (chat.agent == 0) "" else if (chat.alone) a.noProject else chat.projectName).filter { it.isNotEmpty() }.joinToString(" · "), back, start = { if (chat.agent > 0) Box(Modifier.padding(end = 11.dp)) { Face(who.ifEmpty { "AI" }, chat.agent, 38.dp, photo = people[chat.agent]?.avatar.orEmpty()) } }) }, tight) {
         if (offline && !tight) Line(words.offline, Signs.alone)
         val drawn = rows
@@ -183,6 +184,8 @@ fun AiChatScreen(savy: Savy, space: Space, id: Int, on: Boolean, back: () -> Uni
             if (now.gone) Middle(a.gone)
             else if (drawn == null || drawn.isEmpty()) Middle(if (now.fresh && drawn != null) words.noMessages else if (offline) "" else words.loading)
             else LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("ai-messages"), at, PaddingValues(horizontal = 16.dp, vertical = 12.dp), reverseLayout = true) {
+                // Under the last message, as in the browser: whoever reads further up has the screen for it.
+                if (now.works) item("works") { works() }
                 items(drawn, { it.key }, { it::class }) { row -> when (row) {
                     is AiRow.Day -> Day(dayOf(row.date, words))
                     is AiRow.Person -> PersonSaid(space, row.m, { ai.withdraw(id, row.m.id) }) { takeBack(row.m) }
@@ -209,7 +212,7 @@ fun AiChatScreen(savy: Savy, space: Space, id: Int, on: Boolean, back: () -> Uni
         if (now.gone) return@Page
         if (!tight) {
             if (now.children.isNotEmpty()) ChildLines(now.children, opened, open)
-            if (now.works) Working(now, who.ifEmpty { "AI" }) { if (now.children.any { it.state == "working" }) sure = true else ai.stop(id) }
+            if (now.works && !now.gone && rows.isNullOrEmpty()) works()
             now.notReady?.let { why -> Told(listOf(why.head, why.tail, why.hint), if (why.again) a.tryNow else "") { ai.tryNow(id) } }
             if (chat.waitsForWord && !now.works) Told(listOf(a.approval, a.approvalHow), if (chat.can.write) a.approve else "") { ai.approve(id) }
         }
@@ -319,7 +322,7 @@ private fun Working(now: AiOpen, who: String, stop: () -> Unit) {
     val words = LocalWords.current; val a = words.aiChats; val colours = MaterialTheme.colorScheme; val plan = remember(now.messages) { planOf(now.messages) }; var open by rememberSaveable { mutableStateOf(false) }
     val since = now.messages.firstOrNull { it.streams }?.let { millis(it.at) }?.takeIf { it > 0 } ?: now.awaits.takeIf { it > 0 } ?: millis(now.chat.since); var tick by remember { mutableStateOf(0L) }
     LaunchedEffect(since) { while (true) { tick = kotlin.time.Clock.System.now().toEpochMilliseconds(); delay(1_000) } }
-    Column(Modifier.fillMaxWidth().background(colours.surfaceVariant).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("ai-works")) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(colours.surfaceVariant).testTag("ai-works")) {
         if (open && plan != null) Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 10.dp), Arrangement.spacedBy(6.dp)) {
             for ((said, state) in plan.steps) Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { Box(Modifier.size(18.dp), Alignment.Center) { if (state == "completed") Sign(Signs.here, 16.dp, colours.onSurfaceVariant) else if (state == "in_progress") Sign(Signs.waits, 16.dp, colours.onPrimaryContainer) else Box(Modifier.size(6.dp).clip(CircleShape).background(colours.outline)) }; Text(said, style = MaterialTheme.typography.bodyMedium, fontWeight = if (state == "in_progress") FontWeight.SemiBold else null) }
         }

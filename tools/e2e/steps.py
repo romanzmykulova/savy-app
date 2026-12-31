@@ -179,6 +179,15 @@ def _():
     return str(got)
 
 
+@step("a finger drawn to the right leads back, from the middle of the page; a short one and one to the left do not")
+def _():
+    to_list(); open_room(room["name"]); hide_keyboard(); w, h = size(); y = int(h * 0.45)
+    swipe(int(w * 0.35), y, int(w * 0.5), y, 700); time.sleep(1); assert has("write"), "a short one left the room"
+    swipe(int(w * 0.8), y, int(w * 0.3), y, 300); time.sleep(1); assert has("write"), "one to the left did something"
+    swipe(int(w * 0.35), int(h * 0.7), int(w * 0.4), int(h * 0.3), 300); time.sleep(1); assert has("write"), "scrolling left the room"
+    swipe(int(w * 0.3), y, int(w * 0.9), y, 300); time.sleep(1.5); assert has("rooms"), texts()[:12]; picture("s1-swiped-back")
+
+
 @step("the back key from everywhere")
 def _():
     way = []

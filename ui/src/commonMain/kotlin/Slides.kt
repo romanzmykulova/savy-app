@@ -2,6 +2,12 @@
 
 package im.savy.app.ui
 
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -66,6 +72,9 @@ fun Slides(at: SeekableTransitionState<Place>, now: Place, back: () -> Unit, dra
     PredictiveBackHandler(now.under != null) { finger ->
         try { finger.collect { held = it.progress }; back() } catch (e: CancellationException) { throw e } finally { held = null }
     }
+    // Not from the edge alone: a finger drawn to the right anywhere takes the page along. What itself moves sideways (a table, a row of filters) comes first.
+    val wide = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1); var drawnBy by remember { mutableStateOf(0f) }; val flick = with(LocalDensity.current) { 500.dp.toPx() }; val leaves by rememberUpdatedState(back)
+    val drags = Modifier.draggable(rememberDraggableState { drawnBy += it; held = (drawnBy / wide).takeIf { by -> by > 0f } }, Orientation.Horizontal, now.under != null && !quietOf(at, now) || held != null, onDragStarted = { drawnBy = 0f }, onDragStopped = { speed -> val far = held ?: 0f; if (far > 0f && (speed > flick || far > 0.35f && speed > -flick)) leaves(); held = null })
     val under = now.under; val by = held
     if (by != null && under != null) LaunchedEffect(by) { at.seekTo(by.coerceIn(0f, 1f), under) }
     else LaunchedEffect(now) {
@@ -82,7 +91,7 @@ fun Slides(at: SeekableTransitionState<Place>, now: Place, back: () -> Unit, dra
     val moving = pages.currentState != pages.targetState; var quiet by remember { mutableStateOf(false) }; val first = remember { now }
     LaunchedEffect(now) { if (now != first || quiet) { quiet = true; delay(LONG.toLong()); quiet = false } }
     val deaf = if (quiet) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } } else Modifier
-    pages.AnimatedContent(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer).then(deaf), transitionSpec = { moves(held != null) }) { place ->
+    pages.AnimatedContent(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer).then(deaf).then(drags), transitionSpec = { moves(held != null) }) { place ->
         val under = moving && place.path.length < maxOf(pages.currentState.path.length, pages.targetState.path.length)
         val away by transition.animateFloat({ tween(LONG, easing = if (held != null) LinearEasing else swift) }) { if (it == EnterExitState.Visible) 0f else 1f }
         // Drawn over and beside the page, as plain rectangles: a page half seen through, or a shadow of the system's, costs a slow phone every second picture.
@@ -93,6 +102,9 @@ fun Slides(at: SeekableTransitionState<Place>, now: Place, back: () -> Unit, dra
         }.background(MaterialTheme.colorScheme.background)) { draw(place) }
     }
 }
+
+/** A page still on its way is not drawn back. */
+private fun quietOf(at: SeekableTransitionState<Place>, now: Place) = at.currentState != now
 
 private fun AnimatedContentTransitionScope<Place>.moves(held: Boolean): ContentTransform {
     val from = initialState; val to = targetState; val ease = if (held) LinearEasing else swift

@@ -26,6 +26,8 @@ sealed interface How {
     val name: String
     /** A new talk with an AI colleague, about what stands under message [from] or in the room up to it. */
     data class About(val agent: Int, override val name: String, val from: Int) : How
+    /** A new talk about nothing that stands anywhere: its chat is among the AI chats. */
+    data class Plain(val agent: Int, override val name: String) : How
     /** It goes on in its chat. */
     data class On(override val name: String) : How
     /** From the AI chat the [Spot] names: [direct] = in it, else in a private one of its own that knows it and gives it the work. */
@@ -148,6 +150,7 @@ class Call(on: CoroutineDispatcher, private val mic: Microphone, val speaker: Sp
             val spot = now.value.spot!!; val ran = talks.boot.value?.live != null
             val a = talks.quiet { when (how) {
                 is How.About -> talks.site.post("voice/calls", buildJsonObject { put("agent_user_id", how.agent); put("from_root", how.from); put("in_room", spot.root == 0) })
+                is How.Plain -> talks.site.post("voice/calls", buildJsonObject { put("agent_user_id", how.agent) })
                 is How.On -> talks.site.post("voice/calls", buildJsonObject { put("from_conversation_id", spot.talk) })
                 is How.Beside -> talks.site.post("voice/calls", buildJsonObject { put("from_conversation_id", spot.talk); if (how.direct) put("mode", "direct") })
                 is How.Take -> talks.site.post("voice/calls/${how.call}/ticket")
@@ -300,7 +303,7 @@ class Call(on: CoroutineDispatcher, private val mic: Microphone, val speaker: Sp
             "dead" -> start(l.talks, c.spot!!, on(l, c))
             "over" -> if (c.ended == "taken_over") start(l.talks, c.spot!!, How.Take(c.name, c.call)) else start(l.talks, c.spot!!, on(l, c))
             // Its chat is there already: it goes on in it.
-            "free", "denied", "none", "other", "away", "said" -> if (l.how is How.About && c.spot?.talk ?: 0 > 0) start(l.talks, c.spot!!, How.On(c.name)) else start(l.talks, l.spot, l.how)
+            "free", "denied", "none", "other", "away", "said" -> if ((l.how is How.About || l.how is How.Plain) && c.spot?.talk ?: 0 > 0) start(l.talks, c.spot!!, How.On(c.name)) else start(l.talks, l.spot, l.how)
         }
     } }
 

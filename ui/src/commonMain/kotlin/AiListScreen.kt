@@ -1,5 +1,25 @@
 package im.savy.app.ui
 
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -70,20 +90,46 @@ fun AiFootLine(savy: Savy, space: Space, open: () -> Unit) {
     val says = listOf(if (works > 0) a.works(works) else "", if (waits > 0) a.waits(waits) else "").filter { it.isNotEmpty() }.joinToString(" · ")
     HorizontalDivider(color = colours.outlineVariant)
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).heightIn(min = 54.dp).padding(horizontal = 20.dp, vertical = 6.dp).testTag("ai-chats"), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Sign(Signs.spark, 22.dp, colours.onPrimaryContainer); Text(a.chats, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-        if (says.isNotEmpty()) Text(says, Modifier.weight(1f, false), style = MaterialTheme.typography.bodySmall, color = if (waits > 0) colours.onPrimaryContainer else colours.onSurfaceVariant, textAlign = TextAlign.End)
+        Sign(Signs.spark, 22.dp, colours.onPrimaryContainer); Text(a.chats, style = MaterialTheme.typography.titleSmall)
+        Text(says, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = if (waits > 0) colours.onPrimaryContainer else colours.onSurfaceVariant, textAlign = TextAlign.End)
         if (waits > 0) Badge(true, 0)
     }
 }
 
-/** A chat and the chats under it, those at rest folded. */
-private class Family(val chat: AiChat, val under: List<Pair<AiChat, Int>>)
+/** A line of a family: a chat [deep] below its first one, or, [chat] null, those [rest] at rest below [parent] as one. */
+private class Under(val chat: AiChat?, val deep: Int, val parent: Int = 0, val rest: Int = 0)
+private class Family(val chat: AiChat, val under: List<Under>)
 
-private fun families(rows: List<AiChat>): List<Family> {
-    val known = rows.associateBy { it.id }; val below = rows.filter { it.parent in known }.groupBy { it.parent }
-    fun under(id: Int, deep: Int): List<Pair<AiChat, Int>> = if (deep > 6) emptyList() else below[id].orEmpty().sortedByDescending { it.at }.flatMap { listOf(it to deep) + under(it.id, deep + 1) }
+/** Above this many chats below one, those at rest are one line, as in the browser. */
+private const val FOLDS = 5
+
+/** How a chat below another one stands: its own running answer first, then what the CRM says; '' = at rest and never answered. */
+private fun stands(c: AiChat, known: Map<Int, Child>): String = when {
+    c.works -> if (c.why == "background" || !c.flies) "waits_shell" else "working"
+    c.waitsForWord -> "waits_approval"
+    c.kind != "fork" && known[c.id]?.stands?.isNotEmpty() == true -> known.getValue(c.id).stands
+    c.kind != "fork" && (c.below?.working ?: 0) > 0 -> "waits_sub_chats"
+    else -> if (c.theirs) "done" else ""
+}
+private enum class Dot { WORKS, WAITS, DONE, FAILED, STOPPED, NONE }
+private fun dot(stands: String) = when (stands) {
+    "working" -> Dot.WORKS; "waits_shell", "waits_sub_chats", "waits_approval", "waits_schedule", "waits_ai", "asks" -> Dot.WAITS
+    "wrote_to_parent", "done" -> Dot.DONE; "gave_up", "silent", "error", "limit", "lost" -> Dot.FAILED; "stopped" -> Dot.STOPPED; else -> Dot.NONE
+}
+
+private fun families(rows: List<AiChat>, known: Map<Int, Child>, opened: Map<Int, Boolean>, whole: Boolean, new: (AiChat) -> Boolean): List<Family> {
+    val ids = rows.associateBy { it.id }; val below = rows.filter { it.parent in ids }.groupBy { it.parent }; val moved = HashMap<Int, String>()
+    fun newest(c: AiChat, deep: Int = 0): String = moved.getOrPut(c.id) { if (deep > 8) c.at else maxOf(c.at, below[c.id].orEmpty().maxOfOrNull { newest(it, deep + 1) }.orEmpty()) }
+    fun rests(c: AiChat, deep: Int): Boolean = dot(stands(c, known)).let { it == Dot.DONE || it == Dot.STOPPED || it == Dot.NONE } && !new(c) && (deep > 8 || below[c.id].orEmpty().all { rests(it, deep + 1) })
+    fun under(id: Int, deep: Int): List<Under> {
+        if (deep > 8) return emptyList(); val kids = below[id].orEmpty().sortedByDescending { newest(it) }
+        fun line(c: AiChat) = listOf(Under(c, deep)) + under(c.id, deep + 1)
+        val folded = if (whole || kids.size <= FOLDS) emptyList() else kids.filter { rests(it, deep) }
+        if (folded.size < 2) return kids.flatMap(::line)
+        return (kids - folded.toSet()).flatMap(::line) + Under(null, deep, id, folded.size) + if (opened[id] == true) folded.flatMap(::line) else emptyList()
+    }
     // A family stands where its newest chat puts it: one whose sub-chat works moves up.
-    return rows.filter { it.parent !in known }.map { Family(it, under(it.id, 1)) }.sortedByDescending { f -> maxOf(f.chat.at, f.under.maxOfOrNull { it.first.at }.orEmpty()) }
+    return rows.filter { it.parent !in ids }.map { Family(it, under(it.id, 1)) }.sortedByDescending { newest(it.chat) }
 }
 
 /** The person's AI chats of all projects and of none, as the page in the browser lists them. */
@@ -92,31 +138,48 @@ fun AiListScreen(savy: Savy, space: Space, back: () -> Unit, chat: (Int) -> Unit
     val words = LocalWords.current; val a = words.aiChats; val ai = space.aiChats; val list by ai.list.collectAsState(); val known by ai.known.collectAsState(); val offline by ai.offline.collectAsState(); val seen by savy.isSeen.collectAsState(); val read by ai.seenTo.collectAsState(); val people = space.chat.list.collectAsState().value.people
     var q by rememberSaveable { mutableStateOf("") }; var filter by rememberSaveable { mutableStateOf("") }; var found by remember { mutableStateOf<AiList?>(null) }; var hits by remember { mutableStateOf<List<AiHit>>(emptyList()) }; var searching by remember { mutableStateOf(false) }
     val opened = remember { mutableStateMapOf<Int, Boolean>() }; val scope = rememberCoroutineScope(); var busy by remember { mutableStateOf(false) }; val at = rememberLazyListState()
-    LaunchedEffect(seen) { while (seen) { ai.refresh(); delay(if (ai.list.value.chats.any { it.works }) 8_000 else 30_000) } }
+    LaunchedEffect(seen) { while (seen) { ai.refresh(); ai.look(); delay(if (ai.list.value.chats.any { it.works }) 8_000 else 30_000) } }
     // What is typed asks the CRM: names first, then what was written.
-    LaunchedEffect(q.trim(), filter) {
-        hits = emptyList(); if (q.isBlank() && filter.isEmpty()) { found = null; searching = false; return@LaunchedEffect }
+    // Those that wait for the person stand before all others, of whatever project: the line under the rooms counts the same ones.
+    val foot by ai.foot.collectAsState(); val waiting = foot.chats.filter { it.state == "asks" || it.state == "wrote" && read[it.id]?.let { to -> to < it.at } == true }; val working = foot.chats.filter { it.state == "works" }; val onlyWorks = filter == WORKS
+    val scoped by ai.shows.collectAsState(); val project = scoped.project; var picks by remember { mutableStateOf(false) }
+    LaunchedEffect(q.trim(), filter, project, seen) {
+        if (!seen) return@LaunchedEffect
+        hits = emptyList(); if (onlyWorks || q.isBlank() && filter.isEmpty() && project == 0) { found = null; searching = false; return@LaunchedEffect }
         searching = true; if (q.isNotBlank()) delay(300)
-        found = ai.find(q, filter); if (q.isNotBlank()) hits = ai.hits(q).orEmpty(); searching = false
+        found = ai.find(q, filter, project = project); if (q.isNotBlank()) hits = ai.hits(q, project).orEmpty(); searching = false
+        // Who works there changes while one looks.
+        while (true) { delay(if (found?.chats?.any { it.works } == true) 8_000 else 30_000); ai.find(q, filter, known = found?.chats.orEmpty().map { it.id }, project = project)?.let { now -> found = found?.let { ai.over(it, now) } ?: now } }
     }
-    val asks = q.isNotBlank() || filter.isNotEmpty(); val rows = if (asks) found?.chats.orEmpty() else list.chats; val all = remember(rows) { families(rows) }; val next = if (asks) found?.meta?.next.orEmpty() else list.meta.next
+    val asks = q.isNotBlank() || filter.isNotEmpty() || project != 0; val rows = if (asks) found?.chats.orEmpty() else list.chats
+    val known2 by ai.below.collectAsState(); LaunchedEffect(rows, seen) { if (seen) ai.standings(rows) }
+    val folds = opened.toMap(); val all = remember(rows, known2, folds, q.isNotBlank(), read) { families(rows, known2, folds, q.isNotBlank()) { ai.isNew(it, read) } }; val next = if (asks) found?.meta?.next.orEmpty() else list.meta.next
     Page({ Bar(a.chats, back = back, end = { Tap(Signs.add, a.new, Modifier.testTag("ai-new")) { new() } }) }) {
         if (offline) Line(words.offline, Signs.alone)
         if (!known) { Middle(if (offline) "" else words.loading); return@Page }
         LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("ai-list"), at, PaddingValues(top = 6.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp)) {
+            item("scope") { Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(role = Role.DropdownList) { picks = true }.heightIn(min = 48.dp).padding(horizontal = 14.dp).testTag("ai-scope"), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Sign(if (project == NONE) Signs.talk else Signs.folder, 20.dp, MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(when (project) { 0 -> a.allProjects; NONE -> a.noProject; else -> scoped.name }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Sign(Signs.choose, 20.dp, MaterialTheme.colorScheme.onSurfaceVariant)
+            } }
             item("search") { SearchField(q, a.search, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) { q = it } }
-            item("filters") { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { for ((id, said) in listOf("" to a.all, "mine" to a.mine, "shared" to a.shared, "private" to a.private)) Filter(said, 0, filter == id, "ai-" + id.ifEmpty { "all" }) { filter = if (filter == id) "" else id } } }
-            for (f in all) {
+            item("filters") { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { if (working.isNotEmpty() || onlyWorks) Filter(a.working, working.size, onlyWorks, "ai-works") { filter = if (onlyWorks) "" else WORKS }; for ((id, said) in listOf("" to a.all, "mine" to a.mine, "shared" to a.shared, "private" to a.private)) Filter(said, 0, filter == id, "ai-" + id.ifEmpty { "all" }) { filter = if (filter == id) "" else id } } }
+            if (waiting.isNotEmpty() && q.isBlank() && filter.isEmpty()) { item("w") { Heading(a.waits(waiting.size)) }; items(waiting, { "w${it.id}" }) { one -> ShortRow(one, if (one.state == "asks") a.brief.getValue("asks") else a.brief.getValue("wrote_to_parent"), Dot.WAITS, words) { chat(one.id) } }; item("w-") { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant) } }
+            if (onlyWorks) items(working, { "b${it.id}" }) { one -> ShortRow(one, "", Dot.WORKS, words) { chat(one.id) } }
+            else for (f in all) {
                 item("c${f.chat.id}") { ChatRow(space, f.chat, people, ai.isNew(f.chat, read)) { chat(f.chat.id) } }
-                val (up, rest) = f.under.partition { (c, _) -> c.works || c.waitsForWord || ai.isNew(c, read) }; val open = opened[f.chat.id] == true || rest.size == 1 || asks
-                items(if (open) f.under else up, { "c${it.first.id}" }) { (c, deep) -> SubRow(c, deep, ai.isNew(c, read)) { chat(c.id) } }
-                if (!open && rest.isNotEmpty()) item("r${f.chat.id}") { Text(a.rest(rest.size), Modifier.fillMaxWidth().clickable(role = Role.Button) { opened[f.chat.id] = true }.heightIn(min = 48.dp).padding(start = 79.dp, top = 14.dp, end = 16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(f.under, { if (it.chat != null) "c${it.chat.id}" else "r${it.parent}" }) { u ->
+                    if (u.chat != null) SubRow(u.chat, u.deep, stands(u.chat, known2), ai.isNew(u.chat, read)) { chat(u.chat.id) }
+                    else RestRow(a.rest(u.rest), u.deep, opened[u.parent] == true) { opened[u.parent] = opened[u.parent] != true }
+                }
             }
-            if (next.isNotEmpty()) item("more") { TextButton({ if (!busy) { busy = true; scope.launch { if (!asks) ai.more() else { val was = found; ai.find(q, filter, next)?.let { p -> if (found === was) found = AiList(was?.chats.orEmpty() + p.chats.filter { c -> was?.chats.orEmpty().none { it.id == c.id } }, p.meta) } }; busy = false } } }, Modifier.fillMaxWidth()) { Text(words.rooms.more) } }
+            if (next.isNotEmpty() && !onlyWorks) item("more") { TextButton({ if (!busy) { busy = true; scope.launch { if (!asks) ai.more() else { val was = found; ai.find(q, filter, next, project = project)?.let { p -> if (found === was) found = AiList(was?.chats.orEmpty() + p.chats.filter { c -> was?.chats.orEmpty().none { it.id == c.id } }, p.meta) } }; busy = false } } }, Modifier.fillMaxWidth()) { Text(words.rooms.more) } }
             if (hits.isNotEmpty()) { item("h") { Heading(a.said) }; items(hits, { "m${it.message}" }) { h -> HitLine(h, words) { chat(h.chat) } } }
-            if (rows.isEmpty() && hits.isEmpty()) item("none") { Text(if (searching) words.loading else if (offline) words.noAnswerNow else if (asks) a.nothing else a.none, Modifier.fillMaxWidth().padding(32.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
+            if (if (onlyWorks) working.isEmpty() else rows.isEmpty() && hits.isEmpty()) item("none") { Text(if (searching) words.loading else if (offline) words.noAnswerNow else if (asks) a.nothing else a.none, Modifier.fillMaxWidth().padding(32.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
         }
     }
+    if (picks) Choose(space, a.which, projects = true, people = false, first = listOf(Triple(Signs.folder, a.allProjects) { ai.choose(AiScope()); picks = false }, Triple(Signs.talk, a.noProject) { ai.choose(AiScope(NONE)); picks = false }), close = { picks = false }) { _, p -> if (p != null) ai.choose(AiScope(p.id, p.title)); picks = false }
 }
 
 @Composable
@@ -125,12 +188,9 @@ private fun HitLine(h: AiHit, words: Words, open: () -> Unit) = Column(Modifier.
     Text(listOf(h.title.ifEmpty { words.aiChats.chat(h.chat) }, short(utc(h.at), words)).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** Where a chat stands, in a word; '' = at rest. */
-private fun stands(c: AiChat, a: AiWords) = if (c.works) a.working else if (c.waitsForWord) a.ends.getValue("waits_approval") else ""
-
 @Composable
 private fun ChatRow(space: Space, c: AiChat, people: Map<Int, Person>, new: Boolean, open: () -> Unit) {
-    val words = LocalWords.current; val a = words.aiChats; val colours = MaterialTheme.colorScheme; val who = people[c.agent]; val stands = stands(c, a); val title = c.title.ifEmpty { a.chat(c.id) }
+    val words = LocalWords.current; val a = words.aiChats; val colours = MaterialTheme.colorScheme; val who = people[c.agent]; val title = c.title.ifEmpty { a.chat(c.id) }; val under = (c.below?.working ?: 0) > 0
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 9.dp).testTag("ai-chat"), verticalAlignment = Alignment.CenterVertically) {
         Face(who?.name.orEmpty().ifEmpty { "AI" }, c.agent, 50.dp, photo = who?.avatar.orEmpty())
         Column(Modifier.weight(1f).padding(start = 13.dp)) {
@@ -140,23 +200,67 @@ private fun ChatRow(space: Space, c: AiChat, people: Map<Int, Person>, new: Bool
             }
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(stands.ifEmpty { im.savy.app.words.plain(c.preview) }, style = MaterialTheme.typography.bodyMedium, color = if (stands.isNotEmpty()) colours.onPrimaryContainer else if (new) colours.onSurface else colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(im.savy.app.words.plain(c.preview), style = MaterialTheme.typography.bodyMedium, color = if (new) colours.onSurface else colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(listOf(if (c.alone) a.noProject else c.projectName, if (c.mine) "" else c.by).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                // Itself, or only something below it, as in the browser.
+                if (c.works || under) Pill((if (c.works) "" else "↳ ") + a.working, Dot.WORKS) else if (c.waitsForWord) Pill(a.brief.getValue("waits_approval"), Dot.WAITS)
                 Badge(new, 0)
             }
         }
     }
 }
 
-/** A chat under another one: one line. */
 @Composable
-private fun SubRow(c: AiChat, deep: Int, new: Boolean, open: () -> Unit) {
-    val words = LocalWords.current; val a = words.aiChats; val colours = MaterialTheme.colorScheme; val stands = stands(c, a)
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp).padding(start = (59 + 20 * minOf(deep, 3)).dp, end = 16.dp, top = 4.dp, bottom = 4.dp).testTag("ai-sub"), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Sign(Signs.reply, 15.dp, colours.onSurfaceVariant)
-        Text(c.title.ifEmpty { a.subChat(c.id) }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = if (new) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(stands.ifEmpty { short(utc(c.at), words) }, style = MaterialTheme.typography.bodySmall, color = if (stands.isNotEmpty()) colours.onPrimaryContainer else colours.onSurfaceVariant, maxLines = 1); Badge(new, 0)
+private fun ink(d: Dot): Color { val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return when (d) { Dot.WORKS -> MaterialTheme.colorScheme.primary; Dot.WAITS -> if (dark) Color(0xFFF5B942) else Color(0xFFB45309); Dot.DONE -> if (dark) Color(0xFF4ADE80) else Color(0xFF15803D); Dot.FAILED -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.outline }
+}
+
+/** The state of a chat: what works breathes, what waits is a ring, the rest is still. */
+@Composable
+private fun Mark(d: Dot) {
+    val ink = ink(d); val beat = if (d == Dot.WORKS) rememberInfiniteTransition().animateFloat(0f, 1f, infiniteRepeatable(tween(1_400, easing = LinearEasing))) else null
+    Box(Modifier.size(16.dp).drawBehind {
+        if (d == Dot.NONE) return@drawBehind
+        beat?.value?.let { drawCircle(ink, (4 + 4 * it).dp.toPx(), alpha = 0.45f * (1 - it)) }
+        if (d == Dot.WAITS || d == Dot.STOPPED) drawCircle(ink, 3.5.dp.toPx(), style = Stroke(2.dp.toPx())) else drawCircle(ink, 4.dp.toPx())
+    })
+}
+
+@Composable
+private fun Pill(said: String, d: Dot) = Row(Modifier.padding(start = 8.dp).clip(CircleShape).background(ink(d).copy(alpha = 0.13f)).padding(start = 5.dp, end = 10.dp, top = 3.dp, bottom = 3.dp).testTag("ai-pill"), Arrangement.spacedBy(3.dp), Alignment.CenterVertically) { Mark(d); Text(said, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1) }
+
+private const val WORKS = "works"
+
+/** A chat the line under the rooms counts: its name, what is with it, and when. */
+@Composable
+private fun ShortRow(c: AiShort, why: String, d: Dot, words: Words, open: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 52.dp).padding(horizontal = 20.dp, vertical = 4.dp).testTag("ai-short"), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Mark(d); Text(c.title.ifEmpty { words.aiChats.chat(c.id) }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(why.ifEmpty { short(utc(c.at), words) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+}
+
+/** The room left of a line below another chat, with the threads that lead down to it. */
+private fun Modifier.below(deep: Int, thread: Color) = drawBehind { for (d in 1..minOf(deep, 4)) (41 + 14 * (d - 1)).dp.toPx().let { x -> drawLine(thread, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx()) } }.padding(start = (41 + 14 * (minOf(deep, 4) - 1) + 12).dp, end = 16.dp)
+
+/** A chat under another one, one low line: what it is, its name, a word where the dot is not enough, and the dot. */
+@Composable
+private fun SubRow(c: AiChat, deep: Int, stands: String, new: Boolean, open: () -> Unit) {
+    val a = LocalWords.current.aiChats; val colours = MaterialTheme.colorScheme; val title = c.title.ifEmpty { a.subChat(c.id) }; val dot = dot(stands)
+    val kind = if (c.kind == "fork") "🌿" to a.fork else if (c.reports == false) (if (c.kind == "peer") "⇄" to a.relay else "🔕" to a.quiet) else null
+    val said = listOf(title, a.ends[stands] ?: a.brief[stands] ?: if (stands == "done") a.done else "", kind?.second.orEmpty(), if (new) LocalWords.current.unread else "").filter { it.isNotEmpty() }.joinToString(", ")
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).below(deep, colours.outlineVariant).heightIn(min = 40.dp).testTag("ai-sub").clearAndSetSemantics { contentDescription = said; role = Role.Button; onClick { open(); true } }, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+        if (kind != null) Text(kind.first, style = MaterialTheme.typography.labelMedium, color = colours.onSurfaceVariant)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = if (new) FontWeight.SemiBold else null, color = if (new || dot == Dot.WORKS || dot == Dot.WAITS) colours.onSurface else colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        a.brief[stands]?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colours.onSurfaceVariant, maxLines = 1) }
+        Mark(dot); Badge(new, 0)
+    }
+}
+
+/** Those at rest, as one line. */
+@Composable
+private fun RestRow(said: String, deep: Int, open: Boolean, press: () -> Unit) { val colours = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).below(deep, colours.outlineVariant).heightIn(min = 40.dp).testTag("ai-rest"), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Text(said, style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant); Box(Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }) { Sign(Signs.choose, 18.dp, colours.onSurfaceVariant) }
     }
 }
 
@@ -164,7 +268,7 @@ private fun SubRow(c: AiChat, deep: Int, new: Boolean, open: () -> Unit) {
 @Composable
 fun AiNewScreen(space: Space, back: () -> Unit, made: (Int) -> Unit) {
     val words = LocalWords.current; val a = words.aiChats; val colours = MaterialTheme.colorScheme; val people = space.chat.list.collectAsState().value.people; val me = space.now.collectAsState().value.about.person.id
-    var project by rememberSaveable { mutableIntStateOf(0) }; var projectName by rememberSaveable { mutableStateOf("") }; var asks by remember { mutableStateOf(false) }; var with by rememberSaveable { mutableStateOf("") }; var name by rememberSaveable { mutableStateOf("") }
+    val scoped = space.aiChats.shows.value; var project by rememberSaveable { mutableIntStateOf(maxOf(0, scoped.project)) }; var projectName by rememberSaveable { mutableStateOf(scoped.name) }; var asks by remember { mutableStateOf(false) }; var with by rememberSaveable { mutableStateOf("") }; var name by rememberSaveable { mutableStateOf("") }
     var all by remember { mutableStateOf<List<Colleague>?>(null) }; var lost by remember { mutableStateOf(false) }; var turn by remember { mutableIntStateOf(0) }; var busy by remember { mutableStateOf(false) }; val offline by space.aiChats.offline.collectAsState()
     fun key(c: Colleague) = "${c.agent}/${c.slug}"
     LaunchedEffect(project, turn, offline) {

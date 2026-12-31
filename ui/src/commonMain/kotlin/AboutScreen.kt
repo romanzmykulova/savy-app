@@ -196,7 +196,7 @@ fun AboutScreen(space: Space, id: Int, back: () -> Unit, lead: (Int, Int, Int) -
 /** People, AI colleagues or a project to choose from; what is typed asks the CRM. [many] = several people at once. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Choose(space: Space, title: String, projects: Boolean, people: Boolean, but: Set<Int> = emptySet(), many: Boolean = false, none: Boolean = false, close: () -> Unit, chosen: (List<Int>, ProjectRow?) -> Unit) {
+fun Choose(space: Space, title: String, projects: Boolean, people: Boolean, but: Set<Int> = emptySet(), many: Boolean = false, none: Boolean = false, /** Before all others. */ first: List<Triple<ImageVector, String, () -> Unit>> = emptyList(), close: () -> Unit, chosen: (List<Int>, ProjectRow?) -> Unit) {
     val words = LocalWords.current; val w = words.rooms; val colours = MaterialTheme.colorScheme; val known by space.chat.list.collectAsState()
     var q by rememberSaveable { mutableStateOf("") }; var taken by rememberSaveable { mutableStateOf(emptyList<Int>()) }; val found = foundPeople(space, q, people); val rows = foundProjects(space, projects)
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colours.background, contentColor = colours.onSurface) {
@@ -205,6 +205,7 @@ fun Choose(space: Space, title: String, projects: Boolean, people: Boolean, but:
             SearchField(q, if (projects) w.project else w.people, Modifier.padding(vertical = 8.dp)) { q = it }
         }
         LazyColumn(Modifier.fillMaxWidth().testTag("choices")) {
+            if (q.isBlank()) for ((sign, said, does) in first) item(said) { Way(sign, said, does = does) }
             if (none) item("none") { Way(Signs.off, w.noProject) { chosen(emptyList(), null) } }
             if (people) {
                 val shown = found?.filter { it !in but && it != known.me.id && matches(known.people[it]?.name.orEmpty(), q) }

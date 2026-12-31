@@ -226,10 +226,10 @@ fun WhichWay(space: Space, name: String, both: Boolean, overheard: Boolean, clos
 /** With whom: one's own AI colleagues, who spoke there last first, those outside the room last. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Whom(space: Space, room: Int, last: Int, close: () -> Unit, chosen: (Callable) -> Unit) {
+fun Whom(space: Space, room: Int, /** Nobody but this one. */ only: Callable?, last: Int, close: () -> Unit, chosen: (Callable) -> Unit) {
     val words = LocalWords.current; val w = words.talk; val colours = MaterialTheme.colorScheme; val calls by space.chat.doors.calls.collectAsState(); val boot by space.talks.boot.collectAsState(); val call = LocalCall.current
-    val rows = calls[room]?.filter { it.isAi && it.id > 0 }?.sortedBy { if (it.id == last) 0 else if (it.outside) 2 else 1 }
-    LaunchedEffect(room) { space.chat.doors.callable(room); space.talks.look() }
+    val rows = only?.let(::listOf) ?: calls[room]?.filter { it.isAi && it.id > 0 }?.sortedBy { if (it.id == last) 0 else if (it.outside) 2 else 1 }
+    LaunchedEffect(room) { if (only == null) space.chat.doors.callable(room); space.talks.look() }
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colours.background, contentColor = colours.onSurface) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp).testTag("whom")) {
             Text(w.whom, Modifier.padding(horizontal = 24.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)

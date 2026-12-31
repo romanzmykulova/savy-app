@@ -1,5 +1,8 @@
 package im.savy.app.ui
 
+import im.savy.app.voice.Spot
+import im.savy.app.voice.How
+import im.savy.app.voice.Calling
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -174,7 +177,7 @@ private fun Held(sign: ImageVector, said: String, now: String, modifier: Modifie
 
 /** A new room, or a direct message: whom it is for, and its first message makes it. */
 @Composable
-fun NewScreen(space: Space, person: Int, back: () -> Unit, made: (Int) -> Unit) {
+fun NewScreen(space: Space, person: Int, toCall: () -> Unit, back: () -> Unit, made: (Int) -> Unit) {
     val words = LocalWords.current; val w = words.rooms; val chat = space.chat; val list by chat.list.collectAsState(); val colours = MaterialTheme.colorScheme; val me = list.me.id
     var people by rememberSaveable { mutableStateOf(if (person > 0) listOf(person) else emptyList()) }; var project by rememberSaveable { mutableIntStateOf(0) }; var projectName by rememberSaveable { mutableStateOf("") }; var open by rememberSaveable { mutableStateOf(false) }; var name by rememberSaveable { mutableStateOf("") }; var q by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }; var why by remember { mutableStateOf("") }; var key by rememberSaveable { mutableStateOf("") }; var keyFor by rememberSaveable { mutableStateOf("") }
@@ -202,7 +205,16 @@ fun NewScreen(space: Space, person: Int, back: () -> Unit, made: (Int) -> Unit) 
             if (room == null) { why = out.why.ifEmpty { words.noAnswerNow }; space.attached.add("new", files) } else { space.drafts.remove("new"); done = room.id }
         }
     }
-    Page({ Bar(w.newChat, back = back) }) {
+    // One AI colleague alone: one talks with them at once, nothing has to be written first.
+    val call = LocalCall.current; val c = call?.state?.collectAsState()?.value ?: Calling(); val boot by space.talks.boot.collectAsState(); val spot = Spot(space.now.value.address, 0, 0); var whom by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { space.talks.look() }
+    val alone = if (people.size == 1 && ai.size == 1 && !open && project == 0 && name.isBlank()) ai[0] else 0; val others = LocalPhoning.current?.state?.collectAsState()?.value?.on == true
+    val dial = micAsk { may -> val how = How.Plain(alone, nameOf(alone)); if (call != null && alone > 0) { if (!may) call.refused(space.talks, spot, how) else call.begin(space.talks, spot, how) } }
+    if (whom && alone > 0) Whom(space, 0, Callable(alone, nameOf(alone), "", list.people[alone]?.avatar.orEmpty(), true), 0, { whom = false }) { whom = false; dial() }
+    Page({ Bar(w.newChat, back = back, end = {
+        // People: the conversation is made, and it rings.
+        if (people.size > ai.size && !open && project == 0 && name.isBlank() && !c.on) CallNew(space, twin?.title ?: people.joinToString(", ", transform = ::nameOf), { twin?.id ?: chat.doors.create("", false, 0, people, "", emptyList(), "").let { out -> if (out.room == null) why = out.why.ifEmpty { words.noAnswerNow }; out.room?.id ?: 0 } }) { done = it }
+    }) }) {
         val offline by chat.offline.collectAsState(); if (offline) Line(words.offline, Signs.alone)
         Column(Modifier.weight(1f).fillMaxWidth()) {
             if (any) FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), Arrangement.spacedBy(8.dp)) {
@@ -226,7 +238,9 @@ fun NewScreen(space: Space, person: Int, back: () -> Unit, made: (Int) -> Unit) 
         }
         // The box goes while somebody looks for one more: nobody would see that the microphone is on.
         val speech = LocalSpeech.current; LaunchedEffect(any && q.isEmpty()) { if (!(any && q.isEmpty()) && speech?.state?.value?.let { it.runs && it.box?.place == "new" } == true) speech.stop() }
-        if (any && q.isEmpty()) Composer(space, 0, 0, false, people.map { Callable(it, nameOf(it), "", list.people[it]?.avatar.orEmpty(), list.people[it]?.isAi == true) }, "new", busy, true) { text, files, _ -> send(text, files) }
+        if (any && q.isEmpty()) Composer(space, 0, 0, false, people.map { Callable(it, nameOf(it), "", list.people[it]?.avatar.orEmpty(), list.people[it]?.isAi == true) }, "new", busy, true,
+            voice = if (call == null || boot == null || alone == 0 || others) null else Voice(true, if (c.on) words.talk.toCall else words.talk.talkWith(nameOf(alone))) { if (c.on) toCall() else if (boot?.first == true) whom = true else dial() },
+            note = if (call != null && alone > 0 && c.spot == spot && c.view.isNotEmpty()) ({ CallNote(call, c, allow = dial) }) else null) { text, files, _ -> send(text, files) }
     }
 }
 

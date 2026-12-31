@@ -101,8 +101,10 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
                 if (page.isNotEmpty() && uri.substringBefore('?') == page.substringBefore('?') && (asks["room"] ?: 0) > 0) led(asks["room"]!!, asks["thread"] ?: 0, asks["message"] ?: 0) else if (space?.now?.value?.about?.features?.aiChat == true && uri.startsWith("${space.site.address}/") && (asks["thread_id"] ?: 0) > 0) chats(asks["thread_id"]!!) else browser.openUri(uri)
             } } }
             // The call that begins leads into its talk, once; one that goes on elsewhere has its bar.
-            val call = savy.call; val c = call?.state?.collectAsState()?.value; val its = c?.spot?.takeIf { it.talk > 0 }; val inTalk = its != null && open == its.company && path.substringAfterLast('\n') == (if (its.room > 0) "talk/${its.room}/${its.talk}" else "ai/${its.talk}"); var led2 by rememberSaveable { mutableStateOf(0) }
-            LaunchedEffect(its?.talk, c?.on) { if (its != null && c.on && led2 != c.call && c.call > 0) { led2 = c.call; if (open == its.company && path.substringAfterLast('\n').let { it == "room/${its.room}" || it == "thread/${its.room}/${its.root}" }) go("talk/${its.room}/${its.talk}") else if (open == its.company && its.room == 0 && !inTalk && path.substringAfterLast('\n').startsWith("ai/")) go("ai/${its.talk}") } }
+            val call = savy.call; val c = call?.state?.collectAsState()?.value; val its = c?.spot?.takeIf { it.talk > 0 }; val inTalk = its != null && open == its.company && path.substringAfterLast('\n') == (if (its.room > 0) "talk/${its.room}/${its.talk}" else "ai/${its.talk}"); var led2 by rememberSaveable { mutableStateOf("") }; val led3 = "${its?.company} ${c?.call}"
+            LaunchedEffect(its?.talk, c?.on) { if (its != null && c.on && led2 != led3 && c.call > 0) { led2 = led3; if (open == its.company && path.substringAfterLast('\n').let { it == "room/${its.room}" || it == "thread/${its.room}/${its.root}" }) go("talk/${its.room}/${its.talk}") else if (open == its.company && its.room == 0 && !inTalk && path.substringAfterLast('\n').let { it.startsWith("ai/") || it.startsWith("room/") }) go("ai/${its.talk}")
+                // Begun before there was a conversation: its page takes the place of the one that asks for whom.
+                else if (open == its.company && its.room == 0 && path.substringAfterLast('\n').startsWith("new/")) path = "ai/${its.talk}" } }
             val how = c?.let { saysOf(it).first }.orEmpty(); LaunchedEffect(c?.ended) { if (c != null && c.ended.isNotEmpty() && !inTalk) { toasts.say(how); call.calm() } }
             LaunchedEffect(call) { call?.told?.collect { toasts.say(when (it) { "over" -> said.talk.wasOver; "still" -> said.talk.micStill; else -> it }) } }
             Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Column {
@@ -133,7 +135,7 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
                             place[0] == "sum" -> SumScreen(there, place[1].toInt(), place[2].toInt(), place[3].toInt(), away) { r, t, m -> if (on) lead(r, t, m) }
                             place[0] == "words" -> CallWordsScreen(there, place[1].toInt(), place[2].toInt(), place[3].toInt(), place[4].toInt(), away)
                             place[0] == "task" -> TaskScreen(there, place[1].toInt(), place[2].toInt(), away)
-                            place[0] == "new" -> NewScreen(there, place[1].toInt(), away) { if (on) path = "room/$it" }
+                            place[0] == "new" -> NewScreen(there, place[1].toInt(), { savy.toCall() }, away) { if (on) path = "room/$it" }
                             else -> RoomsScreen(savy, there, its, companies = { if (on) go("companies") }, room = { if (on) go("room/$it") }, lead = { r, t, m -> if (on) lead(r, t, m) }, thread = { r, t -> if (on) go("thread/$r/$t") }, write = { if (on) go("new/0") }, ais = { if (on) go("ais") }, page = { if (on) go(it) })
                         }
                     } }

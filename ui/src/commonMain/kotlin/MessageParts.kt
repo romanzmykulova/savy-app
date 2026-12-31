@@ -104,6 +104,12 @@ import kotlinx.serialization.json.put
 @Composable
 fun Event(said: String) = Text(said, Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 
+/** One's own talks with AI colleagues that began at this message. */
+@Composable
+fun TalksUnder(t: Talk, message: Int) { val w = LocalWords.current.talk; val colours = MaterialTheme.colorScheme
+    for (one in t.talks(message)) Under(Signs.wave, if (one.live) w.with(one.name) else w.yours(one.name), if (one.live) "" else w.minutes(maxOf(1, (one.seconds + 30) / 60)) + " · " + w.onlyYou, Modifier.testTag("talk"), if (one.live) colours.primary else colours.onSurfaceVariant) { t.talk(one.id) }
+}
+
 @Composable
 fun Day(said: String) = Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), Alignment.Center) {
     Text(said, Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 14.dp, vertical = 5.dp).semantics { heading() }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -163,7 +169,7 @@ fun Said(t: Talk, m: Message, headed: Boolean, ends: Boolean, lit: Boolean, note
                     Text(words.rooms.onlyYou, style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
                 }
             }
-            for (one in t.talks(m.id)) Under(Signs.wave, if (one.live) words.talk.with(one.name) else words.talk.yours(one.name), if (one.live) "" else words.talk.minutes(maxOf(1, (one.seconds + 30) / 60)) + " · " + words.talk.onlyYou, Modifier.testTag("talk"), if (one.live) colours.primary else colours.onSurfaceVariant) { t.talk(one.id) }
+            TalksUnder(t, m.id)
             if (!t.bare && (!m.deleted || replies > 0)) Foot(t, m, mine, thread)
         }
     }

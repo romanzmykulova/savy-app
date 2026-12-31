@@ -54,6 +54,11 @@ class AiWords(
     val rest: (Int) -> String,
     val subChat: (Int) -> String,
     val ends: Map<String, String>,
+    /** The word beside the dot of a chat below another, where the dot is not enough. */
+    val brief: Map<String, String>,
+    val allProjects: String, val which: String,
+    /** What sends nothing to the chat above it. */
+    val fork: String, val quiet: String, val relay: String,
 )
 
 val Words.aiChats get() = if (this === Czech) CzechAi else EnglishAi
@@ -105,6 +110,8 @@ private val EnglishAi = AiWords(
     subChat = { "Sub-chat #$it" },
     ends = mapOf("working" to "works", "waits_shell" to "waits for a task", "waits_sub_chats" to "waits for a chat below it", "waits_approval" to "waits for approval", "waits_schedule" to "goes on at a planned time", "waits_ai" to "its colleague cannot answer now",
         "wrote_to_parent" to "wrote back", "silent" to "ended without a word", "error" to "ended with an error", "limit" to "stopped at the AI provider's limit", "lost" to "was cut off", "stopped" to "stopped", "nothing_owed" to "done"),
+    brief = mapOf("waits_shell" to "waits for a task", "waits_approval" to "waits for approval", "waits_schedule" to "scheduled", "waits_ai" to "waits for its AI", "wrote_to_parent" to "wrote back", "asks" to "waits for an answer", "gave_up" to "not finished", "silent" to "no word", "error" to "error", "limit" to "limit", "lost" to "cut off", "stopped" to "stopped"),
+    allProjects = "All projects", which = "Which chats", fork = "A copy that went its own way", quiet = "Does not report to the chat above", relay = "The next of a relay",
 )
 
 private val CzechAi = AiWords(
@@ -154,4 +161,6 @@ private val CzechAi = AiWords(
     subChat = { "Podřízený chat #$it" },
     ends = mapOf("working" to "pracuje", "waits_shell" to "čeká na úlohu", "waits_sub_chats" to "čeká na chat pod sebou", "waits_approval" to "čeká na schválení", "waits_schedule" to "pokračuje v\u00a0naplánovaný čas", "waits_ai" to "AI kolega teď nemůže odpovědět",
         "wrote_to_parent" to "ozval se", "silent" to "skončil beze zprávy", "error" to "skončil chybou", "limit" to "zastavil se na limitu poskytovatele AI", "lost" to "byl přerušen", "stopped" to "zastaven", "nothing_owed" to "hotovo"),
+    brief = mapOf("waits_shell" to "čeká na úlohu", "waits_approval" to "čeká na schválení", "waits_schedule" to "naplánováno", "waits_ai" to "čeká na svou AI", "wrote_to_parent" to "ozval se", "asks" to "čeká na odpověď", "gave_up" to "nedokončeno", "silent" to "beze zprávy", "error" to "chyba", "limit" to "limit", "lost" to "přerušen", "stopped" to "zastaven"),
+    allProjects = "Všechny projekty", which = "Které chaty", fork = "Kopie, která šla vlastní cestou", quiet = "Nehlásí se chatu nad sebou", relay = "Další ze štafety",
 )

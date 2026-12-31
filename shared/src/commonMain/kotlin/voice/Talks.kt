@@ -34,7 +34,7 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /** What the CRM says of this person's calls with AI colleagues now. */
-@Serializable data class TalkBoot(val offered: Boolean = false, val busy: Boolean = false, @SerialName("sound_kept") val kept: Boolean = false, @SerialName("first_call") val first: Boolean = false, val live: Runs? = null)
+@Serializable data class TalkBoot(val offered: Boolean = false, val busy: Boolean = false, @SerialName("sound_kept") val kept: Boolean = false, @SerialName("first_call") val first: Boolean = false, /** Also in a conversation with one AI colleague alone, and in a room where nothing is written yet. */ val anywhere: Boolean = false, val live: Runs? = null)
 @Serializable data class Runs(@SerialName("call_id") val call: Int = 0, @SerialName("conversation_id") val talk: Int = 0)
 /** Where a talk stands in Team Chat. */
 @Serializable data class TalkAt(val call: Int = 0, val room: Int = 0, val root: Int = 0, @SerialName("in_room") val inRoom: Boolean = false, val agent: Int = 0, val name: String = "")

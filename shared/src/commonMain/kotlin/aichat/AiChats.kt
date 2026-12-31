@@ -308,19 +308,43 @@ class AiChats(private val site: Site, private val folder: Folder, private val sc
     private fun page(answer: Answer) = AiList(chatsOf(answer), answer.meta?.let { runCatching { lenient.decodeFromJsonElement<AiMeta>(it) }.getOrNull() } ?: AiMeta())
 
     /** A page of the list. [q] and [filter] (`mine`, `shared`, `private`) are the CRM's own; [after] = the end of the page before. null = no answer. */
-    suspend fun find(q: String = "", filter: String = "", after: String = "", known: List<Int> = emptyList()): AiList? {
-        val answer = asked { site.get("conversations?scope=all&limit=20" + word("q", q.trim()) + word("filter", filter) + word("after", after) + word("known", known.take(150).joinToString(","))) }?.takeIf { it.ok } ?: return null
+    suspend fun find(q: String = "", filter: String = "", after: String = "", known: List<Int> = emptyList(), /** 0 = of all projects and of none, [NONE] = of none. */ project: Int = 0): AiList? {
+        val answer = asked { site.get((if (project == NONE) "conversations/without-project?limit=20" else "conversations?scope=all&limit=20" + if (project > 0) "&project_ids=$project" else "") + word("q", q.trim()) + word("filter", filter) + word("after", after) + word("known", known.take(150).joinToString(","))) }?.takeIf { it.ok } ?: return null
         return page(answer)
     }
     /** What was written in chats: at least two letters, as the CRM wants them. */
-    suspend fun hits(q: String): List<AiHit>? = if (q.trim().length < 2) emptyList() else asked { site.get("conversations/search?limit=20" + word("q", q.trim())) }?.read<List<AiHit>>()
+    suspend fun hits(q: String, project: Int = 0): List<AiHit>? = if (q.trim().length < 2 || project == NONE) emptyList() else asked { site.get("conversations/search?limit=20" + word("q", q.trim()) + if (project > 0) "&project_id=$project" else "") }?.read<List<AiHit>>()
 
     /** The first page anew; what was loaded further down stays under it. */
     suspend fun refresh() {
         val now = find(known = rows.value.chats.map { it.id }) ?: return
-        rows.update { was -> val ids = now.chats.map { it.id }.toSet() + now.meta.absent; val rest = if (now.meta.next.isEmpty()) emptyList() else was.chats.filter { it.id !in ids }; AiList(now.chats + rest, now.meta.copy(next = if (rest.isEmpty()) now.meta.next else was.meta.next, absent = emptyList())) }
+        rows.update { was -> over(was, now) }
         knows.value = true; keepList()
     }
+    /** A first page read anew over what stands there. */
+    fun over(was: AiList, now: AiList): AiList { val ids = now.chats.map { it.id }.toSet() + now.meta.absent; val rest = if (now.meta.next.isEmpty()) emptyList() else was.chats.filter { it.id !in ids }; return AiList(now.chats + rest, now.meta.copy(next = if (rest.isEmpty()) now.meta.next else was.meta.next, absent = emptyList())) }
+
+    private val chosen = MutableStateFlow(folder.load<AiScope>(SCOPE) ?: AiScope())
+    /** Which chats the list shows, on this phone. */
+    val shows: StateFlow<AiScope> = chosen
+    fun choose(what: AiScope) { chosen.value = what; folder.save(SCOPE) { what } }
+
+    private val stand = MutableStateFlow<Map<Int, Child>>(emptyMap())
+    /** How the chats below others stand, by their number, as the CRM says; what is not asked yet is not here. */
+    val below: StateFlow<Map<Int, Child>> = stand
+    private val signs = HashMap<Int, String>()
+    /** Asks for them, once for each chat above, and again when something below it moved or the CRM called one working whose row does not. */
+    suspend fun standings(all: List<AiChat>) {
+        val ids = all.map { it.id }.toSet()
+        for ((parent, kids) in all.filter { it.parent in ids && it.kind != "fork" }.groupBy { it.parent }) {
+            val sign = kids.joinToString("|") { "${it.id}:${it.at}:${it.works}:${it.reports}:${it.below?.working ?: 0}" }
+            if (signs[parent] == sign && kids.none { !it.works && stand.value[it.id]?.state == "working" }) continue
+            val got = asked { site.get("conversations/$parent/children") } ?: return
+            if (got.ok) { got.read<Children>()?.children?.let { new -> stand.update { was -> was + new.associateBy { it.id } } } } else if (got.status != 403 && got.status != 404) continue
+            signs[parent] = sign
+        }
+    }
+
     suspend fun more() {
         val next = rows.value.meta.next.ifEmpty { return }; val page = find(after = next) ?: return
         rows.update { was -> val ids = was.chats.map { it.id }.toSet(); AiList(was.chats + page.chats.filter { it.id !in ids }, page.meta) }
@@ -455,6 +479,7 @@ class AiChats(private val site: Site, private val folder: Folder, private val sc
 
     private companion object {
         const val LIST = "ai.json"; const val READ = "ai-read.json"; const val UNSENT = "ai-unsent.json"
+        const val SCOPE = "ai-scope.json"
         const val FIRST = 60; const val MOST = 500; const val KEEP = 40; const val FULL = 3; const val ROW = 6 * 1024 * 1024; const val LOOK = 6_000
         const val STEP = 2_000L; const val REST = 10_000L; const val SHORT = 6_000L; const val SAFE = 30_000L; const val FIRST_PAUSE = 2_000L; const val LAST_PAUSE = 60_000L
     }

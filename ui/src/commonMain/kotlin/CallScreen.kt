@@ -2,6 +2,9 @@
 
 package im.savy.app.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.slideInVertically
@@ -359,6 +362,18 @@ fun CallButton(space: Space, room: Room?) {
         Button({ open(space, Want(room.id, runs.id, direct = runs.direct, title = runs.title)) }, Modifier.heightIn(min = 48.dp).testTag("joincall"), contentPadding = PaddingValues(horizontal = 14.dp)) { Sign(Signs.ear, 18.dp); Text(if (runs.me in setOf("coming", "in", "lost")) w.here else if (there > 1) w.joinN(there) else w.join, Modifier.padding(start = 6.dp), maxLines = 1) }
     } else Tap(Signs.ear, w.callThem, Modifier.testTag("call")) { asks = true }
     if (asks) RingWhom(space, room.id, null, { asks = false }, room) { ids, written -> asks = false; open(space, Want(room.id, ring = ids, written = written, direct = room.direct, title = room.title)) }
+}
+
+/** To people one has no conversation open with: [room] finds or makes it (0 = that failed), then it rings; [made] = the call stands there. */
+@Composable
+fun CallNew(space: Space, title: String, room: suspend () -> Int, made: (Int) -> Unit) {
+    val phoning = LocalPhoning.current ?: return; val may by space.rings.offered.collectAsState(); if (!may) return
+    val s by phoning.state.collectAsState(); val w = LocalWords.current.calls; val open = caller(); val scope = rememberCoroutineScope(); var asks by rememberSaveable { mutableStateOf(false) }; var busy by remember { mutableStateOf(false) }; var ready by remember { mutableIntStateOf(0) }
+    // The phone may still ask for the microphone: this page has to wait for its answer.
+    LaunchedEffect(s.at, s.want.room, ready) { if (ready > 0 && s.at != At.IDLE && s.want.room == ready) made(ready) }
+    if (s.on) return
+    Tap(Signs.ear, w.callThem, Modifier.testTag("call")) { if (!busy) asks = true }
+    if (asks) RingWhom(space, 0, null, { asks = false }, Room(title = title, direct = true)) { _, written -> asks = false; busy = true; scope.launch { val id = room(); busy = false; if (id > 0) { ready = id; open(space, Want(id, written = written, direct = true, title = title)) } } }
 }
 
 /** Whom to ring at, and whether it is written down. In a direct it rings at everybody; [call] = into the call that runs. */

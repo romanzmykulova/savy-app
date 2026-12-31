@@ -40,6 +40,8 @@ data class AiChat(
     @SerialName("parent_id") val parent: Int = 0,
     /** `sub_chat`, `peer`, `fork`; '' = under none. */
     @SerialName("child_kind") val kind: String = "",
+    /** false = told not to report to the chat above. */
+    @SerialName("reports_back") val reports: Boolean? = null,
     @SerialName("sub_chats") val below: Below? = null,
     val visibility: String = "",
     @SerialName("without_project") val alone: Boolean = false,
@@ -212,7 +214,11 @@ data class Colleague(
 
 /** Why a colleague cannot answer now, in the CRM's words. [cause] '' = they can. */
 @Serializable data class NotReady(val cause: String = "", val head: String = "", val tail: String = "", val hint: String = "", val fix: String = "", val again: Boolean = false, val waits: Int = 0)
-@Serializable data class Child(val id: Int = 0, val title: String = "", val state: String = "", val how: String = "", @SerialName("last_words") val words: String = "")
+@Serializable data class Child(val id: Int = 0, val title: String = "", val state: String = "", val how: String = "", @SerialName("last_words") val words: String = "", @SerialName("state_since") val since: String? = "", @SerialName("wrote_to_parent") val wrote: Wrote? = null) {
+    /** Its state in one word, as the page in the browser counts it: [state], [how] it ended, and what it asked for; `done` = nothing is owed. */
+    val stands get() = if (state == "ended") (if (how == "nothing_owed") "done" else how) else if (wrote?.asks == true) "asks" else if (wrote?.gaveUp == true) "gave_up" else state
+}
+@Serializable data class Wrote(val at: String? = "", val asks: Boolean = false, @SerialName("gave_up") val gaveUp: Boolean = false)
 @Serializable data class Children(val children: List<Child> = emptyList())
 @Serializable data class AiHit(@SerialName("conversation_id") val chat: Int = 0, @SerialName("conversation_title") val title: String = "", @SerialName("message_id") val message: Int = 0, @SerialName("created_at") val at: String = "", val snippet: String = "")
 /** What stands behind a step. */
@@ -221,3 +227,8 @@ data class Behind(val took: String, val gave: String, val cut: Boolean)
 /** Written here and not there yet. [tried] = it was sent and no answer came, [after] = the newest message known then: by those two it is found again and never written twice. */
 @Serializable
 data class AiUnsent(val key: String, val chat: Int, val text: String, val at: String, val files: List<Attached> = emptyList(), val refused: String = "", val tried: Boolean = false, val after: Int = 0)
+
+/** The chats of no project. */
+const val NONE = -1
+/** What the list shows: 0 = everything, [NONE], or a project with its name. */
+@Serializable data class AiScope(val project: Int = 0, val name: String = "")
