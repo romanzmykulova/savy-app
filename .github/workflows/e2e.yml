@@ -26,6 +26,11 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: apk, path: /tmp/apk }
+      - name: Does the demo answer this machine
+        run: |
+          mkdir -p /tmp/said; at=$(python3 -c "import sys; sys.path.insert(0, 'tools/e2e'); from other import HOST; print(HOST)")
+          for i in 1 2 3 4; do curl -sf -m 20 -o /dev/null "https://$at/wp-json/crm/v1/app/hello" && exit 0; sleep 10; done
+          echo "FAIL the demo does not answer this machine, nothing was tried; push again" >> /tmp/said/result.txt; exit 1
       - run: mkdir -p /tmp/said && set -o pipefail && tools/e2e/emulator.sh 2>&1 | tee /tmp/said/emulator.log
       - run: |
           red=0
