@@ -158,7 +158,7 @@ def _():
     other = room["other"]; upright(); open_room(room["name"]); type_in("half written words"); picture("b1-typed")
     turn(1); picture("b2-typed-sideways"); a = typed(); upright(); b = typed(); home(); launch(); c = typed(); hide_keyboard()
     def killed():
-        was = shell(f"pidof {APP}").strip(); home(); shell(f"am kill {APP}"); time.sleep(2); gone_ = shell(f"pidof {APP}").strip(); assert gone_ != was, ("not ended", was, gone_); launch(); time.sleep(3)
+        let_go(); launch(); time.sleep(3)
     kept = {"turned": "half written words" in a, "turned back": "half written words" in b, "home and back": "half written words" in c}
     killed(); picture("b3-killed-in-room"); title = find(tag="title").get("text"); kept["room after the process ended"] = title == room["name"]; kept["draft after the process ended, room"] = "half written words" in typed()
     clear_field(); open_thread(); find(contains="In the thread"); type_in("thread draft"); hide_keyboard(); picture("b4-thread-typed"); killed(); picture("b4-killed-in-thread"); audit("thread")
@@ -278,7 +278,7 @@ def _():
     assert before == after and ys == ys2, ("moved", before, after)
     # Far above what the phone keeps of a room: the same lines stand there after the process ended.
     for _ in range(14): older()
-    time.sleep(2); before, ys = numbers(); picture("f8-far-up-before"); home(); shell(f"am kill {APP}"); time.sleep(2); assert not shell(f"pidof {APP}").strip(), "the process lives on"
+    time.sleep(2); before, ys = numbers(); picture("f8-far-up-before"); let_go()
     launch(); time.sleep(8); after, ys2 = numbers(); picture("f9-far-up-after"); assert before and before[0] < 60, before; assert before == after and all(abs(ys[i] - ys2[i]) < 6 for i in ys), ("another place after the process ended", before, after)
     find(contains="To the newest message"); audit("long talk, further up"); tap(contains="To the newest message"); find(contains="Fresh arrival"); time.sleep(1); picture("f7-down")
     assert not seen_on("To the newest message")

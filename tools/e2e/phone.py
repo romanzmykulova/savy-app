@@ -136,6 +136,13 @@ def say(text): tap(tag="write"); shell("input text '" + text.replace(" ", "%s") 
 
 def back(): shell("input keyevent KEYCODE_BACK"); time.sleep(1)
 def home(): shell("input keyevent KEYCODE_HOME"); time.sleep(1.5)
+def let_go():
+    """Ends the app's process as the phone does when it needs room. It lets go of an app only some time after it left the screen."""
+    was = shell(f"pidof {APP}").strip(); home(); there = was
+    for _ in range(20):
+        shell(f"am kill {APP}"); time.sleep(2); there = shell(f"pidof {APP}").strip()
+        if there != was or not was: return
+    raise AssertionError(f"the process lives on: {was}")
 def front(): home(); launch(); time.sleep(2)
 def has(tag): return any(n.get("resource-id") == tag for n in nodes())
 def seen_on(contains): return any(contains in t for t in texts())

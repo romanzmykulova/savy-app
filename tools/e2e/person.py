@@ -66,7 +66,7 @@ def rings(text, seconds=30):
 
 def shade(): shell("cmd statusbar expand-notifications"); time.sleep(2.5)
 def unshade(): shell("cmd statusbar collapse"); time.sleep(1)
-def ended(): home(); shell(f"am kill {APP}"); time.sleep(2)
+ended = let_go
 def tapn(n): shell("input tap %d %d" % middle(n)); time.sleep(1)
 def words_of(n): return (n.get("text", ""), n.get("content-desc", ""))
 def holding(text): return next((n for n in nodes() if any(text in t for t in words_of(n))), None)

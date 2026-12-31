@@ -5,14 +5,15 @@ import asyncio, json, math, ssl, struct, sys, time
 from aiohttp import web, ClientSession, ClientTimeout, WSMsgType
 from other import HOST, SITE
 
-TALK, CALL, RATE = 900007, 7, 24000
-s = {"room": 0, "agent": 0, "name": "Anna", "began": 0, "fell": 0, "ended": "", "frames": 0, "loud": 0, "played": [], "said": [], "lines": 0, "sockets": 0, "rows": []}
+RATE = 24000
+# As the real one: each call has a number of its own; the talk stays when a call goes on in it.
+s = {"talk": 900007, "call": 7, "room": 0, "agent": 0, "name": "Anna", "began": 0, "fell": 0, "ended": "", "frames": 0, "loud": 0, "played": [], "said": [], "lines": 0, "sockets": 0, "rows": []}
 line = {"ws": None, "answer": 0}
 
 
 def meta(d, status=200): return web.json_response({"data": d, "meta": {}}, status=status)
-def thread(): return {"call": CALL, "room": s["room"], "root": 0, "in_room": True, "agent": s["agent"], "name": s["name"], "title": "", "closed": False, "url": SITE}
-def ticket(): return meta({"call_id": CALL, "conversation_id": TALK, "thread": thread(), "direct": False, "url": f"wss://{HOST}/played-voice", "ticket": f"played-{time.time()}"}, 201)
+def thread(): return {"call": s["call"], "room": s["room"], "root": 0, "in_room": True, "agent": s["agent"], "name": s["name"], "title": "", "closed": False, "url": SITE}
+def ticket(): return meta({"call_id": s["call"], "conversation_id": s["talk"], "thread": thread(), "direct": False, "url": f"wss://{HOST}/played-voice", "ticket": f"played-{time.time()}"}, 201)
 def runs(): return bool(s["began"]) and not s["ended"] and (line["ws"] is not None or time.time() - s["fell"] < 30)
 def row(kind, text, **more): s["rows"].append({"id": 5000 + len(s["rows"]), "sender_type": kind, "sender_user_id": s["agent"] if kind == "agent" else 0, "content_md": text, "content_json": more, "is_streaming": False, "created_at": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), "updated_at": ""})
 
@@ -20,15 +21,17 @@ def row(kind, text, **more): s["rows"].append({"id": 5000 + len(s["rows"]), "sen
 async def talks(q):
     """What of a talk is answered here; None = the demo's."""
     p = q.path.split("/crm/v1/")[-1].strip("/")
-    if p == "voice/calls" and q.method == "GET": return meta({"offered": True, "busy": False, "sound_kept": False, "first_call": not s["began"], "live": {"call_id": CALL, "conversation_id": TALK} if runs() else None})
+    if p == "voice/calls" and q.method == "GET": return meta({"offered": True, "busy": False, "sound_kept": False, "first_call": not s["began"], "live": {"call_id": s["call"], "conversation_id": s["talk"]} if runs() else None})
     if p == "voice/calls":
         b = await q.json(); s["agent"] = b.get("agent_user_id") or s["agent"]
-        if not runs(): s.update(began=0, ended="", fell=time.time())
+        if not runs():
+            s.update(began=0, ended="", fell=time.time(), call=s["call"] + 1)
+            if not b.get("from_conversation_id"): s["talk"] += 1
         return ticket()
-    if p == f"voice/calls/{CALL}/ticket":
+    if p == f"voice/calls/{s['call']}/ticket":
         return ticket() if runs() else web.json_response({"code": "voice_over", "message": "That call is over.", "data": {"status": 410}}, status=410)
-    if p == f"rooms/{s['room']}/talks": return meta([{"id": TALK, "call": CALL, "root": 0, "under": 0, "in_room": True, "agent": s["agent"], "name": s["name"], "live": runs(), "seconds": 60}] if s["began"] else [])
-    if p == f"conversations/{TALK}/messages": return meta([r for r in s["rows"] if r["id"] > int(q.query.get("since", 0) or 0)])
+    if p == f"rooms/{s['room']}/talks": return meta([{"id": s["talk"], "call": s["call"], "root": 0, "under": 0, "in_room": True, "agent": s["agent"], "name": s["name"], "live": runs(), "seconds": 60}] if s["began"] else [])
+    if p.startswith("conversations/9000") and p.endswith("/messages"): return meta([r for r in s["rows"] if r["id"] > int(q.query.get("since", 0) or 0)] if p.split("/")[1] == str(s["talk"]) else [])
 
 
 async def passes(q):
@@ -77,7 +80,7 @@ async def voice(q):
             if f["t"] == "hello":
                 back = bool(s["began"]); s["began"] = s["began"] or time.time(); line["ws"] = ws; s["lines"] += 1
                 if not back: row("system", "Call started", system={"variant": "voice_divider", "words": "Call started at %s", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-                await ws.send_str(json.dumps({"t": "ready", "call_id": CALL, "conversation_id": TALK, "rate": RATE, "started_at": int(s["began"]), "resumed": back})); await ws.send_str('{"t":"state","s":"listening"}')
+                await ws.send_str(json.dumps({"t": "ready", "call_id": s["call"], "conversation_id": s["talk"], "rate": RATE, "started_at": int(s["began"]), "resumed": back})); await ws.send_str('{"t":"state","s":"listening"}')
             elif f["t"] == "played": s["played"].append([round(time.time(), 2), f["id"], f["ms"]])
             elif f["t"] == "stop":
                 cut = line["answer"]; line["answer"] += 1; await ws.send_str(json.dumps({"t": "cut", "id": cut, "heard_text": "Answer", "message_id": s["rows"][-1]["id"]})); await ws.send_str('{"t":"state","s":"listening"}')

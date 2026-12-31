@@ -39,7 +39,7 @@ def rings(*texts, seconds=20):
 def shade(): shell("cmd statusbar expand-notifications"); time.sleep(2)
 def unshade(): shell("cmd statusbar collapse"); time.sleep(1)
 def ended():
-    home(); shell(f"am kill {APP}"); time.sleep(2)
+    let_go()
     assert not shell(f"pidof {APP}").strip(), "the process lives on"
 def in_room(name): return has("write") and seen_on(name)
 
@@ -176,7 +176,7 @@ def _():
         tap(tag="attach"); tap(contains="Photos"); time.sleep(4); n = next((n for n in nodes() if "photo taken" in n.get("content-desc", "").lower() or "media item" in n.get("content-desc", "").lower()), None); assert n is not None, texts(); shell("input tap %d %d" % middle(n)); time.sleep(2)
         add = next((n for n in nodes() if re.match(r"(Add|Done|Select)", n.get("text", ""))), None)
         if add is not None: shell("input tap %d %d" % middle(add)); time.sleep(2)
-        find(tag="chosen"); home(); shell(f"am kill {APP}"); time.sleep(2); launch(); time.sleep(3); find(tag="chosen"); picture("27-still-chosen"); say("Late sun"); time.sleep(3); picture("28-waits"); home(); shell(f"am kill {APP}")
+        find(tag="chosen"); let_go(); launch(); time.sleep(3); find(tag="chosen"); picture("27-still-chosen"); say("Late sun"); time.sleep(3); picture("28-waits"); home(); shell(f"am kill {APP}")
     finally: shell("cmd connectivity airplane-mode disable")
     got = other.waits_for(room["id"], "Late sun", 120); assert len(got) == 1 and len(got[0]["files"]) == 1, got; launch(); time.sleep(5); picture("29-went")
 
