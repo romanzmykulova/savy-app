@@ -31,6 +31,9 @@ jobs:
           mkdir -p /tmp/said; at=$(python3 -c "import sys; sys.path.insert(0, 'tools/e2e'); from other import HOST; print(HOST)")
           for i in 1 2 3 4; do curl -sf -m 20 -o /dev/null "https://$at/wp-json/crm/v1/app/hello" && exit 0; sleep 10; done
           echo "FAIL the demo does not answer this machine, nothing was tried; push again" >> /tmp/said/result.txt; exit 1
+      # The very file that is tried, for whoever compares it with the one that gets signed.
+      - run: tools/e2e/say.sh ci-apk /tmp/apk
+        env: { TOKEN: "${{ github.token }}" }
       - run: mkdir -p /tmp/said && set -o pipefail && tools/e2e/emulator.sh 2>&1 | tee /tmp/said/emulator.log
       - run: |
           red=0
