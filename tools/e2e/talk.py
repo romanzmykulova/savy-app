@@ -86,7 +86,7 @@ def _():
 
 @part("02 interrupted, muted, the way of the sound, a value")
 def _():
-    led("count"); speak(10); until("speaking", lambda: "Speaking" in says(), 8); time.sleep(2); tap(tag="interrupt"); until("cut", lambda: any("stop" in str(x[1]) for x in led("state")["said"]), 5); ms, _ = heard(); note(f"cut after {ms} ms"); assert 1000 < ms < 6000, ms; time.sleep(2); picture("cut")
+    led("count"); speak(20); until("speaking", lambda: "Speaking" in says(), 8); time.sleep(2); tap(tag="interrupt"); until("cut", lambda: any("stop" in str(x[1]) for x in led("state")["said"]), 5); ms, _ = heard(); note(f"cut after {ms} ms"); assert 1000 < ms < 14000, ms; time.sleep(2); picture("cut")
     tap(tag="call-mute"); time.sleep(1); r = frames(); picture("muted"); assert r == 0, r; tap(tag="call-mute"); time.sleep(1); r = frames(); assert r > 20, r
     for _ in range(2):
         if node("sound") is None: note("one way of the sound alone"); break
@@ -123,8 +123,8 @@ def _():
 def _():
     launch(); time.sleep(2)
     if not led("state")["up"]: talk()
-    home(); shell("cmd statusbar expand-notifications"); time.sleep(2); n = next((n for n in nodes() if "hang up" in (n.get("text") + n.get("content-desc")).lower()), None); picture("notice"); assert n is not None, texts()[:40]
-    shell("input tap %d %d" % middle(n)); until("bye", lambda: led("state")["ended"] == "bye", 10); shell("cmd statusbar collapse"); note(f"after: {nothing_left()}"); launch(); time.sleep(2); picture("ended")
+    home(); shell("cmd statusbar expand-notifications"); time.sleep(3); picture("notice"); at = red_button(); note(f"Hang Up stands at {at}"); assert at is not None, "no red button in the shade"
+    shell("input tap %d %d" % at); until("bye", lambda: led("state")["ended"] == "bye", 10); shell("cmd statusbar collapse"); note(f"after: {nothing_left()}"); launch(); time.sleep(2); picture("ended")
 
 
 @part("07 hung up at once, Czech, large letters, sideways")

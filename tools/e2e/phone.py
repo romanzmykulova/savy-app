@@ -1,5 +1,5 @@
 """An Android emulator used as a person uses a phone: what is on the screen, a tap, typing, a picture. Steps: steps.py."""
-import os, re, subprocess, time, urllib.request
+import os, re, struct, subprocess, time, urllib.request
 import xml.etree.ElementTree as ET
 
 from other import HOST, LINK, SITE, clean
@@ -22,9 +22,19 @@ def picture(name):
     with open(f"{OUT}/{name}.png", "wb") as f: f.write(adb("exec-out", "screencap", "-p", binary=True))
 
 
+def red_button():
+    """The middle of the widest red row of the screen, for a shade whose running clock lets nobody read it; None = no red button there."""
+    raw = adb("exec-out", "screencap", binary=True); w, h = struct.unpack("<2I", raw[:8]); px = raw[len(raw) - w * h * 4:]; rows = []
+    for y in range(0, h, 4):
+        line = px[y * w * 4:(y + 1) * w * 4]; xs = [x for x in range(0, w, 4) if line[x * 4] > 190 and line[x * 4 + 1] < 80 and line[x * 4 + 2] < 80]
+        if len(xs) > 30: rows.append((y, (xs[0] + xs[-1]) // 2))
+    return (rows[len(rows) // 2][1], rows[len(rows) // 2][0]) if len(rows) > 5 else None
+
+
 def nodes():
     for _ in range(10):
-        shell("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1")
+        # A screen that never rests cannot be read: then there is no file, never the one of the screen before.
+        shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml >/dev/null 2>&1")
         xml = adb("exec-out", "cat", "/sdcard/ui.xml", binary=True).decode(errors="replace")
         if "<hierarchy" in xml:
             found = list(ET.fromstring(xml[xml.index("<?xml"):]).iter("node"))

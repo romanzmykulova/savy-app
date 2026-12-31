@@ -41,5 +41,7 @@ jobs:
           done; exit $red
         env: { CRM_DEMO_LINK: "${{ secrets.CRM_DEMO_LINK }}" }
       - if: always()
-        run: echo "commit $GITHUB_SHA ${{ job.status }}" >> /tmp/said/result.txt; tools/e2e/say.sh ci-android /tmp/said
+        run: |
+          { sha256sum /tmp/apk/*.apk | sed 's/ .*//; s/^/apk /'; echo "commit $GITHUB_SHA ${{ job.status }}"; } >> /tmp/said/result.txt
+          tools/e2e/say.sh ci-android /tmp/said
         env: { TOKEN: "${{ github.token }}" }
