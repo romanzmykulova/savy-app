@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -198,13 +201,19 @@ fun AboutScreen(space: Space, id: Int, back: () -> Unit, lead: (Int, Int, Int) -
 @Composable
 fun Choose(space: Space, title: String, projects: Boolean, people: Boolean, but: Set<Int> = emptySet(), many: Boolean = false, none: Boolean = false, /** Before all others. */ first: List<Triple<ImageVector, String, () -> Unit>> = emptyList(), close: () -> Unit, chosen: (List<Int>, ProjectRow?) -> Unit) {
     val words = LocalWords.current; val w = words.rooms; val colours = MaterialTheme.colorScheme; val known by space.chat.list.collectAsState()
-    var q by rememberSaveable { mutableStateOf("") }; var taken by rememberSaveable { mutableStateOf(emptyList<Int>()) }; val found = foundPeople(space, q, people); val rows = foundProjects(space, projects)
+    var q by rememberSaveable { mutableStateOf("") }; var taken by rememberSaveable { mutableStateOf(emptyList<Int>()) }; val found = foundPeople(space, q, people)
+    var rows by remember { mutableStateOf<List<ProjectRow>?>(null) }; var lost by remember { mutableStateOf(false) }; var turn by remember { mutableIntStateOf(0) }
+    // A list holds on to the row it shows first, and what is found would stand above it, out of sight.
+    val at = rememberLazyListState(); LaunchedEffect(q, rows == null) { at.scrollToItem(0) }
+    LaunchedEffect(space, turn) { if (projects) { lost = false; rows = space.chat.doors.projects(); lost = rows == null } }
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colours.background, contentColor = colours.onSurface) {
+        // The sheet does not leave the keyboard by itself.
+        Column(Modifier.fillMaxHeight().imePadding()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) { Text(title, Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium); if (many) TextButton({ chosen(taken, null) }, Modifier.testTag("chosen-ok"), taken.isNotEmpty()) { Text(w.addThem + if (taken.isEmpty()) "" else " (${taken.size})") } }
             SearchField(q, if (projects) w.project else w.people, Modifier.padding(vertical = 8.dp)) { q = it }
         }
-        LazyColumn(Modifier.fillMaxWidth().testTag("choices")) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("choices"), at) {
             if (q.isBlank()) for ((sign, said, does) in first) item(said) { Way(sign, said, does = does) }
             if (none) item("none") { Way(Signs.off, w.noProject) { chosen(emptyList(), null) } }
             if (people) {
@@ -212,8 +221,12 @@ fun Choose(space: Space, title: String, projects: Boolean, people: Boolean, but:
                 if (shown == null) item("wait") { Text(words.loading, Modifier.padding(24.dp)) } else if (shown.isEmpty()) item("nobody") { Text(w.nobody, Modifier.padding(24.dp), color = colours.onSurfaceVariant) }
                 items(shown.orEmpty(), { it }) { id -> PersonRow(known.people[id], id, id in taken) { if (many) taken = if (id in taken) taken - id else taken + id else chosen(listOf(id), null) } }
             }
-            if (projects) items(rows.filter { matches("${it.title} ${it.number} ${it.client}", q) }.take(60), { it.id }) { p -> Way(Signs.folder, p.title, p.client.ifEmpty { p.number }) { chosen(emptyList(), p) } }
-            item("end") { Spacer(Modifier.height(WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() + 16.dp)) }
+            val its = rows?.filter { matches("${it.title} ${it.number} ${it.client}", q) }
+            if (projects && its == null) item("wait-projects") { if (lost) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { Text(words.noAnswerNow, Modifier.padding(16.dp)); TextButton({ turn++ }) { Text(words.again) } } else Text(words.loading, Modifier.padding(24.dp), color = colours.onSurfaceVariant) }
+            else if (projects && its!!.isEmpty()) item("no-projects") { Text(w.nothing, Modifier.padding(24.dp), color = colours.onSurfaceVariant) }
+            if (projects) items(its.orEmpty(), { it.id }) { p -> Way(Signs.folder, p.title, p.client.ifEmpty { p.number }) { chosen(emptyList(), p) } }
+            item("end") { Spacer(Modifier.height(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)) }
+        }
         }
     }
 }

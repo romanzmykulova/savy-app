@@ -78,6 +78,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import im.savy.app.Savy
+import im.savy.app.voice.Calling
+import im.savy.app.voice.How
+import im.savy.app.voice.Spot
 import im.savy.app.Space
 import im.savy.app.aichat.*
 import im.savy.app.rooms.Person
@@ -278,9 +281,9 @@ private fun RestRow(said: String, deep: Int, open: Boolean, press: () -> Unit) {
     }
 }
 
-/** A new chat: with whom, in a project or in none; its first message makes it. */
+/** A new chat: with whom, in a project or in none; its first message makes it, or a call begun here. */
 @Composable
-fun AiNewScreen(space: Space, back: () -> Unit, made: (Int) -> Unit) {
+fun AiNewScreen(savy: Savy, space: Space, back: () -> Unit, made: (Int) -> Unit) {
     val words = LocalWords.current; val a = words.aiChats; val colours = MaterialTheme.colorScheme; val people = space.chat.list.collectAsState().value.people; val me = space.now.collectAsState().value.about.person.id
     val scoped = space.aiChats.shows.value; var project by rememberSaveable { mutableIntStateOf(maxOf(0, scoped.project)) }; var projectName by rememberSaveable { mutableStateOf(scoped.name) }; var asks by remember { mutableStateOf(false) }; var with by rememberSaveable { mutableStateOf("") }; var name by rememberSaveable { mutableStateOf("") }
     var all by remember { mutableStateOf<List<Colleague>?>(null) }; var lost by remember { mutableStateOf(false) }; var turn by remember { mutableIntStateOf(0) }; var busy by remember { mutableStateOf(false) }; val offline by space.aiChats.offline.collectAsState()
@@ -292,7 +295,14 @@ fun AiNewScreen(space: Space, back: () -> Unit, made: (Int) -> Unit) {
         if (got != null && got.none { key(it) == with }) with = (got.firstOrNull { it.chosen } ?: got.firstOrNull { it.first }.takeIf { got.count { c -> c.first } == 1 } ?: got.singleOrNull())?.let(::key).orEmpty()
     }
     var done by remember { mutableIntStateOf(0) }; LaunchedEffect(done) { if (done > 0) made(done) }
+    val call = LocalCall.current; val c = call?.state?.collectAsState()?.value ?: Calling(); val boot by space.talks.boot.collectAsState(); val others = LocalPhoning.current?.state?.collectAsState()?.value?.on == true
+    var which by remember { mutableStateOf(false) }; var way by rememberSaveable { mutableStateOf(true) }; LaunchedEffect(Unit) { if (call != null) space.talks.look() }
     val density = LocalDensity.current; val low = WindowInsets.ime.getBottom(density).let { it > 0 && with(density) { (LocalWindowInfo.current.containerSize.height - it).toDp() } < 320.dp }; val chosen = all?.firstOrNull { key(it) == with }
+    val spot = Spot(space.now.value.address, 0, 0, with = chosen?.agent ?: 0)
+    // The microphone first: without it no chat is made.
+    val dial = micAsk { may -> if (call != null && chosen != null && !busy) { val how = How.Beside(chosen.name, way); if (!may) call.refused(space.talks, spot, how) else {
+        busy = true; space.chat.scoped { val id = space.aiChats.begin(project, chosen, name); if (id == null) busy = false else { call.begin(space.talks, Spot(spot.company, 0, 0, id), how); done = id } }
+    } } }
     Page({ Bar(a.new, chosen?.name.orEmpty(), back) }, low) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("ai-whom"), contentPadding = PaddingValues(top = 10.dp, bottom = 10.dp)) {
             item("project") { Way(Signs.folder, if (project > 0) projectName else if (alone) a.noProject else a.choose, if (project == 0 && alone) a.alone else words.rooms.project) { asks = true } }
@@ -310,7 +320,9 @@ fun AiNewScreen(space: Space, back: () -> Unit, made: (Int) -> Unit) {
                 }
             }
         }
-        if (chosen != null) Composer(space, 0, 0, low, emptyList(), AI_NEW, busy, keeps = true) { text, files, _ ->
+        if (chosen != null) Composer(space, 0, 0, low, emptyList(), AI_NEW, busy, keeps = true,
+            voice = if (call == null || boot == null || others) null else Voice(!busy, if (c.on) words.talk.toCall else words.talk.talkWith(chosen.name)) { if (c.on) savy.toCall() else which = true },
+            note = if (call != null && c.spot == spot && c.view.isNotEmpty()) ({ CallNote(call, c, allow = dial) }) else null) { text, files, _ ->
             busy = true
             // It goes on when the page is left: a chat that was made is not left without its message.
             space.chat.scoped {
@@ -319,6 +331,7 @@ fun AiNewScreen(space: Space, back: () -> Unit, made: (Int) -> Unit) {
             }
         }
     }
+    if (which && chosen != null) WhichWay(space, chosen.name, both = true, overheard = false, { which = false }) { direct -> which = false; way = direct; dial() }
     if (asks) Choose(space, words.rooms.project, projects = true, people = false, none = project > 0 && alone, close = { asks = false }) { _, p -> project = p?.id ?: 0; projectName = p?.title.orEmpty(); asks = false }
 }
 

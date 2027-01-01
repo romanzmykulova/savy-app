@@ -173,7 +173,7 @@ fun AiChatScreen(savy: Savy, space: Space, id: Int, on: Boolean, back: () -> Uni
 
     val density = LocalDensity.current; val ime = WindowInsets.ime.getBottom(density); val tight = ime > 0 && with(density) { (LocalWindowInfo.current.containerSize.height - ime).toDp() } < 320.dp
     val call = LocalCall.current; val c = call?.state?.collectAsState()?.value ?: Calling(); val boot by space.talks.boot.collectAsState(); val here = c.spot?.let { it.company == space.now.value.address && it.room == 0 && it.talk == id } == true; val live = here && c.on
-    val spot = Spot(space.now.value.address, 0, 0, id); val ways = !chat.ofCall && chat.form == 0 && now.messages.isNotEmpty(); val away = boot?.live?.takeIf { it.talk == id && !here }
+    val spot = Spot(space.now.value.address, 0, 0, id); val ways = !chat.ofCall && chat.form == 0; val away = boot?.live?.takeIf { it.talk == id && !here }
     var which by remember { mutableStateOf(false) }; var way by rememberSaveable { mutableStateOf(true) }; var writes by rememberSaveable { mutableStateOf(false) }; LaunchedEffect(live) { if (!live) writes = false }
     // On in this chat; what did not begin is tried as it was asked for.
     val again = micAsk { may -> if (!may) call?.refused(space.talks, spot, if (here) null else How.On(who)) else if (here && c.view.isNotEmpty()) call?.mend() else call?.begin(space.talks, spot, How.On(who)) }

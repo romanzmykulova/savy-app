@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -226,7 +227,8 @@ fun NewScreen(space: Space, person: Int, toCall: () -> Unit, back: () -> Unit, m
                 if (same != null) TextButton({ made(same.id) }, Modifier.padding(horizontal = 8.dp)) { Text(same.title) }
                 Text(says, Modifier.padding(horizontal = 20.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = if (why.isEmpty()) colours.onSurfaceVariant else colours.error)
             }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("choices")) {
+            val at = rememberLazyListState(); LaunchedEffect(q) { at.scrollToItem(0) }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("choices"), at) {
                 val shown = found?.filter { it !in people && it != me && matches(nameOf(it), q) }; val its = if (project > 0) emptyList() else projects.filter { matches("${it.title} ${it.number} ${it.client}", q) }.take(if (q.isBlank()) 50 else 20)
                 val all = list.me.mayOpen && !open && project == 0 && matches(w.everybody, q)
                 if (shown == null) item("wait") { Text(words.loading, Modifier.padding(20.dp), color = colours.onSurfaceVariant) }
