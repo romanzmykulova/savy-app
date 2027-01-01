@@ -1,5 +1,6 @@
 package im.savy.app.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.contentDescription
@@ -8,7 +9,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,7 +114,7 @@ private fun stands(c: AiChat, known: Map<Int, Child>): String = when {
     c.kind != "fork" && (c.below?.working ?: 0) > 0 -> "waits_sub_chats"
     else -> if (c.theirs) "done" else ""
 }
-private enum class Dot { WORKS, WAITS, DONE, FAILED, STOPPED, NONE }
+internal enum class Dot { WORKS, WAITS, DONE, FAILED, STOPPED, NONE }
 private fun dot(stands: String) = when (stands) {
     "working" -> Dot.WORKS; "waits_shell", "waits_sub_chats", "waits_approval", "waits_schedule", "waits_ai", "asks" -> Dot.WAITS
     "wrote_to_parent", "done" -> Dot.DONE; "gave_up", "silent", "error", "limit", "lost" -> Dot.FAILED; "stopped" -> Dot.STOPPED; else -> Dot.NONE
@@ -213,19 +216,24 @@ private fun ChatRow(space: Space, c: AiChat, people: Map<Int, Person>, new: Bool
     }
 }
 
+/** At work and waiting are the browser's amber: one moves, one is a ring. */
 @Composable
-private fun ink(d: Dot): Color { val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    return when (d) { Dot.WORKS -> MaterialTheme.colorScheme.primary; Dot.WAITS -> if (dark) Color(0xFFF5B942) else Color(0xFFB45309); Dot.DONE -> if (dark) Color(0xFF4ADE80) else Color(0xFF15803D); Dot.FAILED -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.outline }
+internal fun ink(d: Dot): Color { val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return when (d) { Dot.WORKS, Dot.WAITS -> if (dark) Color(0xFFF5B942) else Color(0xFFB45309); Dot.DONE -> if (dark) Color(0xFF4ADE80) else Color(0xFF15803D); Dot.FAILED -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.outline }
 }
 
-/** The state of a chat: what works breathes, what waits is a ring, the rest is still. */
+/** The state of a chat, as the browser draws it: what works breathes, what waits is a ring, what was stopped a square, an end has a halo. */
 @Composable
 private fun Mark(d: Dot) {
-    val ink = ink(d); val beat = if (d == Dot.WORKS) rememberInfiniteTransition().animateFloat(0f, 1f, infiniteRepeatable(tween(1_400, easing = LinearEasing))) else null
-    Box(Modifier.size(16.dp).drawBehind {
-        if (d == Dot.NONE) return@drawBehind
-        beat?.value?.let { drawCircle(ink, (4 + 4 * it).dp.toPx(), alpha = 0.45f * (1 - it)) }
-        if (d == Dot.WAITS || d == Dot.STOPPED) drawCircle(ink, 3.5.dp.toPx(), style = Stroke(2.dp.toPx())) else drawCircle(ink, 4.dp.toPx())
+    val ink = ink(d); val beat = if (d == Dot.WORKS) rememberInfiniteTransition().animateFloat(0f, 1f, infiniteRepeatable(tween(1_600, easing = LinearEasing))) else null
+    Box(Modifier.size(18.dp).drawBehind {
+        beat?.value?.let { drawCircle(ink, (5 + 4 * it).dp.toPx(), alpha = 0.5f * (1 - it)) }
+        when (d) {
+            Dot.NONE -> drawCircle(ink, 4.dp.toPx(), alpha = 0.5f)
+            Dot.WAITS -> drawCircle(ink, 4.dp.toPx(), style = Stroke(2.5.dp.toPx()))
+            Dot.STOPPED -> 4.5.dp.toPx().let { r -> drawRoundRect(ink, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r), CornerRadius(2.dp.toPx())) }
+            else -> { if (d != Dot.WORKS) drawCircle(ink, 8.dp.toPx(), alpha = 0.2f); drawCircle(ink, 5.dp.toPx()) }
+        }
     })
 }
 
@@ -241,28 +249,29 @@ private fun ShortRow(c: AiShort, why: String, d: Dot, words: Words, open: () -> 
     Text(why.ifEmpty { short(utc(c.at), words) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
 }
 
-/** The room left of a line below another chat, with the threads that lead down to it. */
-private fun Modifier.below(deep: Int, thread: Color) = drawBehind { for (d in 1..minOf(deep, 4)) (41 + 14 * (d - 1)).dp.toPx().let { x -> drawLine(thread, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx()) } }.padding(start = (41 + 14 * (minOf(deep, 4) - 1) + 12).dp, end = 16.dp)
+/** Where a chat below another one stands: further in with each step down, never so far that no name fits. */
+private fun Modifier.below(deep: Int) = fillMaxWidth().padding(start = (28 + 14 * (minOf(deep, 4) - 1)).dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
 
-/** A chat under another one, one low line: what it is, its name, a word where the dot is not enough, and the dot. */
+/** A chat under another one: one low pill, as in the browser: what it is, its name, a word where the mark is not enough, and the mark. */
 @Composable
 private fun SubRow(c: AiChat, deep: Int, stands: String, new: Boolean, open: () -> Unit) {
     val a = LocalWords.current.aiChats; val colours = MaterialTheme.colorScheme; val title = c.title.ifEmpty { a.subChat(c.id) }; val dot = dot(stands)
     val kind = if (c.kind == "fork") "🌿" to a.fork else if (c.reports == false) (if (c.kind == "peer") "⇄" to a.relay else "🔕" to a.quiet) else null
     val said = listOf(title, a.ends[stands] ?: a.brief[stands] ?: if (stands == "done") a.done else "", kind?.second.orEmpty(), if (new) LocalWords.current.unread else "").filter { it.isNotEmpty() }.joinToString(", ")
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).below(deep, colours.outlineVariant).heightIn(min = 40.dp).testTag("ai-sub").clearAndSetSemantics { contentDescription = said; role = Role.Button; onClick { open(); true } }, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+    Row(Modifier.below(deep).clip(CircleShape).background(colours.onSurface.copy(alpha = 0.06f)).clickable(role = Role.Button, onClick = open).heightIn(min = 44.dp).padding(start = 16.dp, end = 12.dp).testTag("ai-sub").clearAndSetSemantics { contentDescription = said; role = Role.Button; onClick { open(); true } }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        if (new) Box(Modifier.size(8.dp).clip(CircleShape).background(colours.primary))
         if (kind != null) Text(kind.first, style = MaterialTheme.typography.labelMedium, color = colours.onSurfaceVariant)
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = if (new) FontWeight.SemiBold else null, color = if (new || dot == Dot.WORKS || dot == Dot.WAITS) colours.onSurface else colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        a.brief[stands]?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colours.onSurfaceVariant, maxLines = 1) }
-        Mark(dot); Badge(new, 0)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = if (new) FontWeight.SemiBold else FontWeight.Medium, color = if (new) colours.onSurface else colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        a.brief[stands]?.let { Text(it, Modifier.widthIn(max = 130.dp), style = MaterialTheme.typography.labelMedium, color = colours.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Mark(dot)
     }
 }
 
-/** Those at rest, as one line. */
+/** Those at rest, as one line: no chat, so no pill. */
 @Composable
 private fun RestRow(said: String, deep: Int, open: Boolean, press: () -> Unit) { val colours = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).below(deep, colours.outlineVariant).heightIn(min = 40.dp).testTag("ai-rest"), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-        Text(said, style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant); Box(Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }) { Sign(Signs.choose, 18.dp, colours.onSurfaceVariant) }
+    Row(Modifier.below(deep).clip(CircleShape).clickable(role = Role.Button, onClick = press).heightIn(min = 44.dp).padding(start = 16.dp, end = 12.dp).testTag("ai-rest"), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Text(said, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant); Box(Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }) { Sign(Signs.choose, 18.dp, colours.onSurfaceVariant) }
     }
 }
 

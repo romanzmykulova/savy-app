@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
 // The shapes of the AI chats' REST, as far as this version draws them (the CRM: docs/spec/rest-api.md § /conversations).
@@ -26,6 +27,9 @@ internal fun JsonObject.number(name: String): Int = (get(name) as? JsonPrimitive
 internal fun JsonObject.yes(name: String): Boolean = (get(name) as? JsonPrimitive)?.let { it.booleanOrNull ?: (it.intOrNull?.let { n -> n != 0 }) } ?: false
 internal fun JsonObject.inside(name: String): JsonObject? = get(name) as? JsonObject
 internal fun JsonObject.list(name: String): List<JsonObject> = (get(name) as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+
+/** How full the context of a chat was after an answer, as the CRM measured it: [percent] of [limit] tokens; [model] = whose. */
+data class Fill(val percent: Int, val used: Int, val limit: Int, val model: String)
 
 @Serializable data class AiCan(val read: Boolean = true, val write: Boolean = false, val stop: Boolean = false)
 @Serializable data class Below(val total: Int = 0, val working: Int = 0)
@@ -61,6 +65,8 @@ data class AiChat(
     @SerialName("last_message_at") val lastAt: String = "",
     @SerialName("updated_at") val updatedAt: String = "",
     @SerialName("delegation_meta") val handed: Loose = JsonObject(emptyMap()),
+    /** What answers the next message; '' = an older CRM does not say. */
+    @SerialName("effective_model") val model: String = "",
     @SerialName("task_deleted_at") val closedAt: String = "",
     /** 1 = a call's own chat: quick answers, no session of its own. */
     val front: kotlinx.serialization.json.JsonElement? = null,
@@ -94,6 +100,7 @@ data class AiMessage(
     @SerialName("updated_at") val changedAt: String = "",
 ) {
     val byAi get() = from == "agent"
+    val fill: Fill? get() = if (!byAi) null else more.inside("usage")?.let { u -> (u["context_pct"] as? JsonPrimitive)?.doubleOrNull?.let { Fill(it.toInt().coerceIn(0, 100), u.number("context_used"), u.number("context_limit"), u.text("model")) } }
     val byPerson get() = from == "user"
     /** `steering` = taken into the running answer, `queued`, `waiting` = its colleague cannot answer now, `unsent` = stopped before it was read. */
     val stands get() = more.text("steer_status")

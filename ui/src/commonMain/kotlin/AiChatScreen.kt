@@ -1,5 +1,13 @@
 package im.savy.app.ui
 
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -146,7 +154,7 @@ private fun millis(utc: String) = runCatching { kotlin.time.Instant.parse(utc(ut
 
 /** One AI chat. [on] = the page the person is on. */
 @Composable
-fun AiChatScreen(savy: Savy, space: Space, id: Int, on: Boolean, back: () -> Unit, open: (Int) -> Unit) {
+fun AiChatScreen(savy: Savy, space: Space, id: Int, on: Boolean, back: () -> Unit, new: () -> Unit, open: (Int) -> Unit) {
     val words = LocalWords.current; val a = words.aiChats; val ai = space.aiChats; val scope = rememberCoroutineScope(); val say = LocalToasts.current; val boxes = LocalBoxes.current
     val all by ai.chats.collectAsState(); val unsent by ai.waiting.collectAsState(); val offline by ai.offline.collectAsState(); val seen by savy.isSeen.collectAsState(); val people = space.chat.list.collectAsState().value.people; val list by ai.list.collectAsState()
     val now = all[id] ?: AiOpen(list.chats.firstOrNull { it.id == id } ?: AiChat(id)); val chat = now.chat; val place = "ai/$id"
@@ -176,8 +184,9 @@ fun AiChatScreen(savy: Savy, space: Space, id: Int, on: Boolean, back: () -> Uni
     /** Words the AI never read go back where they were written. */
     fun takeBack(m: AiMessage) = ai.withdraw(id, m.id) { boxes.into[Where(space.now.value.address, place, 0)]?.invoke(m.md) ?: run { space.drafts[place] = listOf(space.drafts[place].orEmpty(), m.md).filter { it.isNotBlank() }.joinToString("\n") } }
 
+    val fill = remember(now.messages, chat.model) { now.fill }; var told by remember { mutableStateOf(false) }; LaunchedEffect(fill == null) { if (fill == null) told = false }
     val works: @Composable () -> Unit = { Working(now, who.ifEmpty { "AI" }) { if (now.children.any { it.state == "working" }) sure = true else ai.stop(id) } }
-    Page({ Bar(chat.title.ifEmpty { a.chat(id) }, listOf(who, if (chat.agent == 0) "" else if (chat.alone) a.noProject else chat.projectName).filter { it.isNotEmpty() }.joinToString(" · "), back, start = { if (chat.agent > 0) Box(Modifier.padding(end = 11.dp)) { Face(who.ifEmpty { "AI" }, chat.agent, 38.dp, photo = people[chat.agent]?.avatar.orEmpty()) } }) }, tight) {
+    Page({ Bar(chat.title.ifEmpty { a.chat(id) }, listOf(who, if (chat.agent == 0) "" else if (chat.alone) a.noProject else chat.projectName).filter { it.isNotEmpty() }.joinToString(" · "), back, start = { if (chat.agent > 0) Box(Modifier.padding(end = 11.dp)) { Face(who.ifEmpty { "AI" }, chat.agent, 38.dp, photo = people[chat.agent]?.avatar.orEmpty()) } }, end = { fill?.let { FillRing(it) { told = true } } }) }, tight) {
         if (offline && !tight) Line(words.offline, Signs.alone)
         val drawn = rows
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -225,7 +234,32 @@ fun AiChatScreen(savy: Savy, space: Space, id: Int, on: Boolean, back: () -> Uni
         }
     }
     if (which) WhichWay(space, who, ways, chat.overheard, { which = false }) { direct -> which = false; if (ways) { way = direct; dial() } else again() }
+    if (told && fill != null) FillTold(fill, { told = false }) { told = false; new() }
     if (sure) AlertDialog({ sure = false }, text = { Text(a.stopAsk, style = MaterialTheme.typography.bodyLarge) }, confirmButton = { TextButton({ sure = false; ai.stop(id) }) { Text(a.stop, color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton({ sure = false }) { Text(words.cancel) } })
+}
+
+/** From here on a new chat is the better place, as in the browser; from [FULL] on it is late. */
+private const val HIGH = 75
+private const val FULL = 90
+private fun tokens(n: Int) = when { n >= 1_000_000 -> (n / 100_000).let { if (it % 10 == 0) "${it / 10}M" else "${it / 10}.${it % 10}M" }; n >= 1_000 -> "${n / 1_000}k"; else -> "$n" }
+
+/** How full the context is: a ring with its number. The number keeps its size in large letters, the ring is its frame; a tap says it in words. */
+@Composable
+private fun FillRing(fill: Fill, press: () -> Unit) {
+    val colours = MaterialTheme.colorScheme; val said = LocalWords.current.aiChats.context(fill.percent); val part by animateFloatAsState(fill.percent / 100f)
+    val ink = if (fill.percent >= FULL) ink(Dot.FAILED) else if (fill.percent >= HIGH) ink(Dot.WAITS) else colours.primary; val track = colours.onSurface.copy(alpha = 0.16f)
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = press).testTag("ai-fill").clearAndSetSemantics { contentDescription = said; role = Role.Button; onClick { press(); true } }, Alignment.Center) {
+        Canvas(Modifier.size(34.dp)) { val w = 3.5.dp.toPx(); val at = Offset(w / 2, w / 2); val round = Size(size.width - w, size.height - w)
+            drawArc(track, 0f, 360f, false, at, round, style = Stroke(w)); drawArc(ink, -90f, 360f * part, false, at, round, style = Stroke(w, cap = StrokeCap.Round)) }
+        Text("${fill.percent}", style = MaterialTheme.typography.labelMedium.copy(fontSize = with(LocalDensity.current) { 11.dp.toSp() }, lineHeight = with(LocalDensity.current) { 13.dp.toSp() }), color = colours.onSurface, maxLines = 1)
+    }
+}
+
+@Composable
+private fun FillTold(fill: Fill, close: () -> Unit, new: () -> Unit) { val words = LocalWords.current; val a = words.aiChats; val high = fill.percent >= HIGH
+    AlertDialog(close, title = { Text(a.context(fill.percent), style = MaterialTheme.typography.titleLarge) }, text = { Column(Modifier.testTag("ai-fill-told"), Arrangement.spacedBy(8.dp)) {
+        if (fill.used > 0 && fill.limit > 0) Text(a.contextOf(tokens(fill.used), tokens(fill.limit)), style = MaterialTheme.typography.titleSmall); Text(if (high) a.contextFull else a.contextIs, style = MaterialTheme.typography.bodyLarge)
+    } }, confirmButton = { if (high) TextButton(new, Modifier.testTag("ai-fill-new")) { Text(a.new) } else TextButton(close) { Text("OK") } }, dismissButton = if (high) ({ TextButton(close) { Text("OK") } }) else null)
 }
 
 @Composable

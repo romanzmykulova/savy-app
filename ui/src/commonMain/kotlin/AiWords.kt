@@ -59,6 +59,7 @@ class AiWords(
     val allProjects: String, val which: String,
     /** What sends nothing to the chat above it. */
     val fork: String, val quiet: String, val relay: String,
+    val context: (Int) -> String, val contextOf: (String, String) -> String, val contextIs: String, val contextFull: String,
 )
 
 val Words.aiChats get() = if (this === Czech) CzechAi else EnglishAi
@@ -112,6 +113,9 @@ private val EnglishAi = AiWords(
         "wrote_to_parent" to "wrote back", "silent" to "ended without a word", "error" to "ended with an error", "limit" to "stopped at the AI provider's limit", "lost" to "was cut off", "stopped" to "stopped", "nothing_owed" to "done"),
     brief = mapOf("waits_shell" to "waits for a task", "waits_approval" to "waits for approval", "waits_schedule" to "scheduled", "waits_ai" to "waits for its AI", "wrote_to_parent" to "wrote back", "asks" to "waits for an answer", "gave_up" to "not finished", "silent" to "no word", "error" to "error", "limit" to "limit", "lost" to "cut off", "stopped" to "stopped"),
     allProjects = "All projects", which = "Which chats", fork = "A copy that went its own way", quiet = "Does not report to the chat above", relay = "The next of a relay",
+    context = { "Context $it % full" }, contextOf = { used, all -> "$used of $all tokens" },
+    contextIs = "So much of what your AI colleague can keep in mind at once is taken by this chat.",
+    contextFull = "It is starting to forget earlier details. For a new subject begin a new chat.",
 )
 
 private val CzechAi = AiWords(
@@ -163,4 +167,7 @@ private val CzechAi = AiWords(
         "wrote_to_parent" to "ozval se", "silent" to "skončil beze zprávy", "error" to "skončil chybou", "limit" to "zastavil se na limitu poskytovatele AI", "lost" to "byl přerušen", "stopped" to "zastaven", "nothing_owed" to "hotovo"),
     brief = mapOf("waits_shell" to "čeká na úlohu", "waits_approval" to "čeká na schválení", "waits_schedule" to "naplánováno", "waits_ai" to "čeká na svou AI", "wrote_to_parent" to "ozval se", "asks" to "čeká na odpověď", "gave_up" to "nedokončeno", "silent" to "beze zprávy", "error" to "chyba", "limit" to "limit", "lost" to "přerušen", "stopped" to "zastaven"),
     allProjects = "Všechny projekty", which = "Které chaty", fork = "Kopie, která šla vlastní cestou", quiet = "Nehlásí se chatu nad sebou", relay = "Další ze štafety",
+    context = { "Kontext plný z\u00a0$it\u00a0%" }, contextOf = { used, all -> "$used z\u00a0$all tokenů" },
+    contextIs = "Tolik z\u00a0toho, co váš AI kolega udrží najednou v\u00a0hlavě, už tento chat zabírá.",
+    contextFull = "Začíná zapomínat dřívější podrobnosti. Na nové téma založte nový chat.",
 )

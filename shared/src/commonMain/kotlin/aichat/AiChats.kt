@@ -52,6 +52,8 @@ data class AiOpen(
     val notReady: NotReady? = null, val children: List<Child> = emptyList(),
 ) {
     val answers get() = messages.any { it.byAi && it.streams }
+    /** How full its context is: of the newest answer that says so; one of another AI than the chat has now says nothing of this one. */
+    val fill: Fill? get() = messages.asReversed().firstNotNullOfOrNull { it.fill?.takeIf { f -> '-' !in chat.model || '-' !in f.model || f.model.substringBefore('-') == chat.model.substringBefore('-') } }
     val works get() = answers || awaits > 0 || chat.works
     /** The answer is there, something of it still runs. */
     val behind get() = !answers && awaits == 0L && chat.works && (chat.tasks || chat.why == "background")
