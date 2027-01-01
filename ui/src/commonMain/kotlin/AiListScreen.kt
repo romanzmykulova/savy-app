@@ -184,7 +184,8 @@ fun AiListScreen(savy: Savy, space: Space, back: () -> Unit, chat: (Int) -> Unit
             if (if (onlyWorks) working.none { matches(it.title, q) } else rows.isEmpty() && hits.isEmpty()) item("none") { Text(if (searching) words.loading else if (offline) words.noAnswerNow else if (asks) a.nothing else a.none, Modifier.fillMaxWidth().padding(32.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
         }
     }
-    if (picks) Choose(space, a.which, projects = true, people = false, first = listOf(Triple(Signs.folder, a.allProjects) { ai.choose(AiScope()); picks = false }, Triple(Signs.talk, a.noProject) { ai.choose(AiScope(NONE)); picks = false }), close = { picks = false }) { _, p -> if (p != null) ai.choose(AiScope(p.id, p.title)); picks = false }
+    val alone = space.now.collectAsState().value.about.features.aiAlone
+    if (picks) Choose(space, a.which, projects = true, people = false, first = listOf(Triple(Signs.folder, a.allProjects) { ai.choose(AiScope()); picks = false }) + (if (alone) listOf(Triple(Signs.talk, a.noProject) { ai.choose(AiScope(NONE)); picks = false }) else emptyList()), close = { picks = false }) { _, p -> if (p != null) ai.choose(AiScope(p.id, p.title)); picks = false }
 }
 
 @Composable
@@ -281,9 +282,10 @@ fun AiNewScreen(space: Space, back: () -> Unit, made: (Int) -> Unit) {
     val words = LocalWords.current; val a = words.aiChats; val colours = MaterialTheme.colorScheme; val people = space.chat.list.collectAsState().value.people; val me = space.now.collectAsState().value.about.person.id
     val scoped = space.aiChats.shows.value; var project by rememberSaveable { mutableIntStateOf(maxOf(0, scoped.project)) }; var projectName by rememberSaveable { mutableStateOf(scoped.name) }; var asks by remember { mutableStateOf(false) }; var with by rememberSaveable { mutableStateOf("") }; var name by rememberSaveable { mutableStateOf("") }
     var all by remember { mutableStateOf<List<Colleague>?>(null) }; var lost by remember { mutableStateOf(false) }; var turn by remember { mutableIntStateOf(0) }; var busy by remember { mutableStateOf(false) }; val offline by space.aiChats.offline.collectAsState()
+    val alone = space.now.collectAsState().value.about.features.aiAlone
     fun key(c: Colleague) = "${c.agent}/${c.slug}"
     LaunchedEffect(project, turn, offline) {
-        all = null; lost = false; val got = space.aiChats.colleagues(project); all = got; lost = got == null
+        all = null; lost = false; if (project == 0 && !alone) return@LaunchedEffect; val got = space.aiChats.colleagues(project); all = got; lost = got == null
         // The one the CRM would take; whom the person chose stays where they work there too.
         if (got != null && got.none { key(it) == with }) with = (got.firstOrNull { it.chosen } ?: got.firstOrNull { it.first }.takeIf { got.count { c -> c.first } == 1 } ?: got.singleOrNull())?.let(::key).orEmpty()
     }
@@ -291,11 +293,12 @@ fun AiNewScreen(space: Space, back: () -> Unit, made: (Int) -> Unit) {
     val density = LocalDensity.current; val low = WindowInsets.ime.getBottom(density).let { it > 0 && with(density) { (LocalWindowInfo.current.containerSize.height - it).toDp() } < 320.dp }; val chosen = all?.firstOrNull { key(it) == with }
     Page({ Bar(a.new, chosen?.name.orEmpty(), back) }, low) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("ai-whom"), contentPadding = PaddingValues(top = 10.dp, bottom = 10.dp)) {
-            item("project") { Way(Signs.folder, if (project == 0) a.noProject else projectName, if (project == 0) a.alone else words.rooms.project) { asks = true } }
+            item("project") { Way(Signs.folder, if (project > 0) projectName else if (alone) a.noProject else a.choose, if (project == 0 && alone) a.alone else words.rooms.project) { asks = true } }
             item("name") { OutlinedTextField(name, { name = it.take(120) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("ai-name"), label = { Text(a.name) }, singleLine = true, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences)) }
             item("who") { Heading(a.withWhom) }
             val now = all
-            if (now == null) item("wait") { if (lost) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { Text(words.noAnswerNow, Modifier.padding(16.dp)); TextButton({ turn++ }) { Text(words.again) } } else Text(words.loading, Modifier.padding(24.dp), color = colours.onSurfaceVariant) }
+            if (project == 0 && !alone) item("first") { Text(a.chooseFirst, Modifier.padding(24.dp), color = colours.onSurfaceVariant) }
+            else if (now == null) item("wait") { if (lost) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { Text(words.noAnswerNow, Modifier.padding(16.dp)); TextButton({ turn++ }) { Text(words.again) } } else Text(words.loading, Modifier.padding(24.dp), color = colours.onSurfaceVariant) }
             else if (now.isEmpty()) item("nobody") { Text(if (project > 0) a.nobodyHere else a.nobody, Modifier.padding(24.dp), color = colours.onSurfaceVariant) }
             items(now.orEmpty().distinctBy(::key), { key(it) }) { c ->
                 Row(Modifier.fillMaxWidth().selectable(key(c) == with, role = Role.RadioButton) { with = key(c) }.heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 6.dp).testTag("ai-colleague"), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
@@ -314,7 +317,7 @@ fun AiNewScreen(space: Space, back: () -> Unit, made: (Int) -> Unit) {
             }
         }
     }
-    if (asks) Choose(space, words.rooms.project, projects = true, people = false, none = project > 0, close = { asks = false }) { _, p -> project = p?.id ?: 0; projectName = p?.title.orEmpty(); asks = false }
+    if (asks) Choose(space, words.rooms.project, projects = true, people = false, none = project > 0 && alone, close = { asks = false }) { _, p -> project = p?.id ?: 0; projectName = p?.title.orEmpty(); asks = false }
 }
 
 /** Where the words of a chat not made yet wait. */

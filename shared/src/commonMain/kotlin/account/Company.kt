@@ -11,6 +11,8 @@ data class Me(val id: Int = 0, val name: String = "")
 data class Features(
     @SerialName("team_chat") val teamChat: Boolean = false,
     @SerialName("ai_chat") val aiChat: Boolean = false,
+    /** AI chats with no project too; a Savy that does not say it gave both or none. */
+    @SerialName("ai_chat_alone") val aiAlone: Boolean = true,
     val voice: Boolean = false,
     val push: Boolean = false,
 )
