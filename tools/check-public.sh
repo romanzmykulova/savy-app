@@ -1,6 +1,7 @@
 #!/bin/bash
 # This repository is public, and what was public once stays public. Looks at every commit about to leave for what must not:
 # words from a list kept outside of the repository, addresses of machines, keys, pictures without a reason, other authors.
+# What GitHub has already is public and not read again (`git fetch origin` first).
 # As the hook `pre-push` it reads git's own lines; by hand: tools/check-public.sh [<from>..<to>]
 # Red: a private word, a foreign host, a key, an attribution line, an author with a real address, a missing or empty list.
 set -uo pipefail
@@ -38,7 +39,7 @@ else
   while read -r ref sha there_ref there; do
     [[ $sha =~ $zero ]] && continue
     check "$ref $there_ref"; [ "$(git cat-file -t "$sha")" != tag ] || check "$(git cat-file tag "$sha" | sed '/^tagger /d')"
-    if [[ $there =~ $zero ]] || ! git cat-file -e "$there" 2>/dev/null; then look "$sha"; else look "$there..$sha"; fi
+    if [[ $there =~ $zero ]] || ! git cat-file -e "$there" 2>/dev/null; then look "$sha" --not --remotes=origin; else look "$there..$sha" --not --remotes=origin; fi
   done
 fi
 [ $red = 0 ] && echo "check-public: nothing private"; exit $red
