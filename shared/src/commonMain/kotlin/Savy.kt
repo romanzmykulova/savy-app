@@ -281,6 +281,8 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     val speech: Speech? = phone.microphone?.let { Speech(on, it) { call?.state?.value?.holds == true || phoning?.state?.value?.on == true } }
     /** The person's call with an AI colleague; null = this phone cannot. */
     val call: Call? = phone.speaker?.let { to -> phone.microphone?.let { Call(on, it, to, phone.files, { speech?.stop() }, { phoning?.state?.value?.on == true }) } }
+    /** Where the person talks with an AI colleague now. */
+    private val talksIn get() = call?.state?.value?.takeIf { it.on }?.spot?.takeIf { it.talk > 0 }
     /** The person's call with other people; null = this phone cannot hold one. */
     val phoning: Phoning? = phone.media?.let { Phoning(on, it) { speech?.stop(); call?.hang() } }
     /** Who calls the person now, everywhere. */
@@ -357,8 +359,8 @@ class Savy(private val phone: Phone, private val on: CoroutineDispatcher) {
     /** The phone's answer to [Bell.ask]. */
     fun addressed(company: String, address: PushAddress) { of(company)?.let { it.scope.launch { it.addressed(address) } } }
 
-    /** Is what a notice is about before the person's eyes? Then nothing rings. */
-    fun isBefore(company: String, notice: PushNotice): Boolean = eyes.value && which.value == company && (notice.data.room > 0 && of(company)?.chat?.top == notice.data.room to notice.data.thread || notice.data.chat > 0 && of(company)?.aiChats?.top == notice.data.chat)
+    /** Is what a notice is about before the person's eyes, or the AI chat they talk in now, whatever the screen shows? Then nothing rings. */
+    fun isBefore(company: String, notice: PushNotice): Boolean = notice.data.chat > 0 && talksIn.let { it?.company == company && it.talk == notice.data.chat } || eyes.value && which.value == company && (notice.data.room > 0 && of(company)?.chat?.top == notice.data.room to notice.data.thread || notice.data.chat > 0 && of(company)?.aiChats?.top == notice.data.chat)
 
     /** How a company looks in a notice: its name where there are more, and its main colour. null = it is not here any more. */
     fun lookOf(company: String): Pair<String, String>? = of(company)?.now?.value?.let { c -> (if (all.value.size > 1) c.name else "") to c.about.colours.let { if (it.mode == "dark") it.dark else it.light }["primary"].orEmpty() }

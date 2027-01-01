@@ -93,12 +93,12 @@ class AiChats(private val site: Site, private val folder: Folder, private val sc
     // ── seen or not ────────────────────────────────────────────────────────
 
     /** The app is before somebody's eyes, or is not: then no line is open. */
-    fun seen(on: Boolean) { eyes.value = on; if (on) wake(); scope.launch { lineUp() } }
+    fun seen(on: Boolean) { eyes.value = on; if (on) { wake(); if (wanted > 0) readIn(wanted) }; scope.launch { lineUp() } }
 
     /** The chat on top of the screen; 0 = none. */
     fun show(id: Int) {
         if (wanted == id) return
-        wanted = id
+        wanted = id; if (id > 0 && eyes.value) readIn(id)
         if (id > 0 && shown.value[id] == null) {
             val kept = folder.load<AiKept>(file(id)); val row = rows.value.chats.firstOrNull { it.id == id }
             // The way back leads through the last few: they stay as they are.

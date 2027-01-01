@@ -88,18 +88,16 @@ import im.savy.app.rooms.Person
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The way to the AI chats, under the rooms: how many work and how many wait for the person. */
+/** The way to the AI chats, under the rooms, and how many work. */
 @Composable
 fun AiFootLine(savy: Savy, space: Space, open: () -> Unit) {
-    val words = LocalWords.current; val a = words.aiChats; val colours = MaterialTheme.colorScheme; val foot by space.aiChats.foot.collectAsState(); val read by space.aiChats.seenTo.collectAsState(); val seen by savy.isSeen.collectAsState()
+    val words = LocalWords.current; val a = words.aiChats; val colours = MaterialTheme.colorScheme; val foot by space.aiChats.foot.collectAsState(); val seen by savy.isSeen.collectAsState()
     LaunchedEffect(space, seen) { while (seen) { space.aiChats.look(); delay(if (space.aiChats.foot.value.chats.any { it.state == "works" }) 15_000 else 60_000) } }
-    val works = foot.chats.count { it.state == "works" }; val waits = foot.chats.count { it.state == "asks" || it.state == "wrote" && read[it.id]?.let { to -> to < it.at } == true }
-    val says = listOf(if (works > 0) a.works(works) else "", if (waits > 0) a.waits(waits) else "").filter { it.isNotEmpty() }.joinToString(" · ")
+    val works = foot.chats.count { it.state == "works" }
     HorizontalDivider(color = colours.outlineVariant)
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).heightIn(min = 54.dp).padding(horizontal = 20.dp, vertical = 6.dp).testTag("ai-chats"), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Sign(Signs.spark, 22.dp, colours.onPrimaryContainer); Text(a.chats, style = MaterialTheme.typography.titleSmall)
-        Text(says, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = if (waits > 0) colours.onPrimaryContainer else colours.onSurfaceVariant, textAlign = TextAlign.End)
-        if (waits > 0) Badge(true, 0)
+        Text(if (works > 0) a.works(works) else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant, textAlign = TextAlign.End)
     }
 }
 
@@ -148,7 +146,7 @@ fun AiListScreen(savy: Savy, space: Space, back: () -> Unit, chat: (Int) -> Unit
     LaunchedEffect(seen) { while (seen) { ai.refresh(); ai.look(); delay(if (ai.list.value.chats.any { it.works }) 8_000 else 30_000) } }
     // What is typed asks the CRM: names first, then what was written.
     // Those that wait for the person stand before all others, of whatever project: the line under the rooms counts the same ones.
-    val foot by ai.foot.collectAsState(); val waiting = foot.chats.filter { it.state == "asks" || it.state == "wrote" && read[it.id]?.let { to -> to < it.at } == true }; val working = foot.chats.filter { it.state == "works" }; val onlyWorks = filter == WORKS
+    val foot by ai.foot.collectAsState(); val working = foot.chats.filter { it.state == "works" }; val onlyWorks = filter == WORKS
     var picks by remember { mutableStateOf(false) }
     LaunchedEffect(q.trim(), filter, project, seen) {
         if (!seen) return@LaunchedEffect
@@ -174,8 +172,7 @@ fun AiListScreen(savy: Savy, space: Space, back: () -> Unit, chat: (Int) -> Unit
             } }
             item("search") { SearchField(q, a.search, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) { q = it } }
             item("filters") { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { if (working.isNotEmpty() || onlyWorks) Filter(a.working, working.size, onlyWorks, "ai-works") { filter = if (onlyWorks) "" else WORKS }; for ((id, said) in listOf("" to a.all, "mine" to a.mine, "shared" to a.shared, "private" to a.private)) Filter(said, 0, filter == id, "ai-" + id.ifEmpty { "all" }) { filter = if (filter == id) "" else id } } }
-            if (waiting.isNotEmpty() && q.isBlank() && filter.isEmpty()) { item("w") { Heading(a.waits(waiting.size)) }; items(waiting, { "w${it.id}" }) { one -> ShortRow(one, if (one.state == "asks") a.brief.getValue("asks") else a.brief.getValue("wrote_to_parent"), Dot.WAITS, words) { chat(one.id) } }; item("w-") { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant) } }
-            if (onlyWorks) items(working.filter { matches(it.title, q) }, { "b${it.id}" }) { one -> ShortRow(one, "", Dot.WORKS, words) { chat(one.id) } }
+            if (onlyWorks) items(working.filter { matches(it.title, q) }, { "b${it.id}" }) { one -> ShortRow(one, words) { chat(one.id) } }
             else for (f in all) {
                 item("c${f.chat.id}") { ChatRow(space, f.chat, people, ai.isNew(f.chat, read)) { chat(f.chat.id) } }
                 items(f.under, { if (it.chat != null) "c${it.chat.id}" else "r${it.parent}" }) { u ->
@@ -249,11 +246,11 @@ private fun Pill(said: String, d: Dot) = Row(Modifier.padding(start = 8.dp).clip
 
 private const val WORKS = "works"
 
-/** A chat the line under the rooms counts: its name, what is with it, and when. */
+/** A chat at work: its name, and since when. */
 @Composable
-private fun ShortRow(c: AiShort, why: String, d: Dot, words: Words, open: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 52.dp).padding(horizontal = 20.dp, vertical = 4.dp).testTag("ai-short"), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-    Mark(d); Text(c.title.ifEmpty { words.aiChats.chat(c.id) }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(why.ifEmpty { short(utc(c.at), words) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+private fun ShortRow(c: AiShort, words: Words, open: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 52.dp).padding(horizontal = 20.dp, vertical = 4.dp).testTag("ai-short"), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Mark(Dot.WORKS); Text(c.title.ifEmpty { words.aiChats.chat(c.id) }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(short(utc(c.at), words), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
 }
 
 /** Where a chat below another one stands: further in with each step down, never so far that no name fits. */
