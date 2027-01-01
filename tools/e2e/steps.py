@@ -119,7 +119,10 @@ def _():
 
 @step("a few new ones: the room opens at the newest; the list keeps its place; a quick second tap is no second step")
 def _():
-    other = room["other"]; name = f"Trial few {int(time.time()) % 100000}"; r = trial(name)
+    # Rooms enough for a list that moves: a demo made anew has none of earlier rounds.
+    other = room["other"]
+    for i in range(5): trial(f"Trial more {i} {int(time.time()) % 100000}")
+    name = f"Trial few {int(time.time()) % 100000}"; r = trial(name)
     for i in range(16): other.say(r, f"Old number {i}")
     to_list(); time.sleep(5); open_room(name); time.sleep(2); picture("M1-never-opened"); assert seen_on("Old number 15"), texts(); back()
     for i in range(3): other.say(r, f"Few and new {i}")
@@ -132,7 +135,7 @@ def _():
 
 @step("flight mode and back loses and doubles nothing")
 def _():
-    other = room["other"]; shell("svc wifi disable; svc data disable"); time.sleep(4)
+    other = room["other"]; to_list(); open_room(room["name"]); shell("svc wifi disable; svc data disable"); time.sleep(4)
     try:
         for i in range(3): say(f"Written in flight {i}")
         hide_keyboard(); picture("11-in-flight"); other.say(room["id"], "Said while you were away")
