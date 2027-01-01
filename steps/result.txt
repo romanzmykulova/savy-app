@@ -1,0 +1,30 @@
+PASS installs and opens 
+PASS a site without a CRM 
+PASS the browser closed without an answer, once more, then Do not connect after closing: ['Connect Savy', 'Type the address where your organization opens Savy. A copied link of any of its pages works too.', 'demo-cs.savy.im', 'Address of Savy', 'Sign in to savy.im in the browser. It brings you back here.', 'Continue']
+PASS signs in through the browser 
+PASS a colleague makes a room, and it comes by itself after 2.3 s
+PASS two people talk without a reload an answer is on the screen after [6.6, 2.0, 4.3] s (the demo has no live stream: asked every 4 s)
+PASS a thread 
+PASS the look: pages slide, the way back follows the finger, what a press on a message offers let go: the room is still there; pulled: the list
+PASS a few new ones: the room opens at the newest; the list keeps its place; a quick second tap is no second step all three
+PASS flight mode and back loses and doubles nothing 
+PASS opened cold 1870 ms (median of [2068, 1870, 2096, 1710, 1861])
+PASS text in the box: turned, home and back, the process ended in a room and in a thread {'turned': True, 'turned back': True, 'home and back': True, 'room after the process ended': True, 'draft after the process ended, room': True, 'thread after the process ended': True, 'draft after the process ended, thread': True, 'back to the room': True}
+PASS several messages arrive at once while the end is being read {4: True, 2: True}
+PASS a finger drawn to the right leads back, from the middle of the page; a short one and one to the left do not 
+PASS the back key from everywhere keyboard>room, thread>room, room>list, dialog>companies, add>companies, companies>list, list>out of the app
+PASS an edited and a deleted message while the room is open edit seen after 6.6 s; 'deleted' line: False, after reopening: False
+PASS markdown {'code': ('[213,1116][948,1169]', '[187,1116][948,1169]'), 'table': ('[203,755][335,808]', '[187,755][190,808]')}
+PASS unread in two rooms: dot, number, and opening ends it, on the web too shown after 4.0 s; on the web afterwards {595: (False, 0), 588: (False, 0)}
+PASS many unread: the room opens where the new ones begin read up to Line 010 of 120; the room opened showing [9]..[16], 'New' line in sight: True
+PASS a long talk: up to the first, nothing missing or twice, no jump all 120 seen in order
+PASS reading further up while a new one arrives, and the way down 
+PASS largest letters, upright and sideways, with the keyboard up: newest in sight with keyboard True, field [157,1343][797,1469]; newest after typing True, send True; side: newest in sight with keyboard True, field [196,236][2117,362]; newest after typing True, send True
+PASS Czech and the person's colours: kitten mixed, kitten dark, flora light, as the phone Marcus had and has again ocean mixed
+PASS links of ours from the browser link 1: app came forward True, still on rooms True; link 2: app came forward True, still on rooms True; good link: address in the field, nothing connected by itself; back from it: rooms True
+PASS the same company added twice one company
+PASS forty times to the organizations and back, by tap and key, the list pushed about between: no press is lost, no page stands still the bar for a screen reader: ['[0,128][1080,254]', '[0,128][1080,265]', '[0,128][1080,278]', '[0,128][1080,287]', '[0,128][1080,288]', '[0,128][1080,295]', '[0,128][1080,305]', '[0,128][1080,310]', '[0,128][1080,317]']; seen after 2.3 s, the slowest 2.4 s (two looks at the screen take that long)
+PASS signed out from the web: what the app says, in again, the message arrives once said after 2.0 s; arrived once
+PASS TalkBack: every control has words 20 screens; under 48 dp: {'✅': '15x48 dp', 'Add a reaction': '48x35 dp', 'Trial more 1 37486': '411x31 dp', 'Reply': '61x35 dp', 'Room, person or message': '729x24 dp', 'New conversation': '48x24 dp', 'Vlákna': '25x48 dp', 'Trial more 2 37488': '411x31 dp'}
+PASS signed out in the app, nothing of the company stays 
+PASS no crash []

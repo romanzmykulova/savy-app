@@ -1,0 +1,16 @@
+PASS installs, signs in, is asked and lets it ring 
+PASS tries a notice from the table after 0.1 s
+PASS a direct message, the app in the background, its process ended, five each {'background': [0.3, 0.3, 0.3, 0.4, 0.3], 'ended': [0.3, 0.4, 0.3, 0.3, 0.3]}
+PASS a tap leads into the room, the message is there, the notice is gone 6.3 s, uiautomator's own time in it
+PASS silent while the room is open, rings while another place is 
+PASS a mention in a thread: another notice, a tap lands in the thread and back leads to the room ['https://demo-cs.savy.im room/597/9352', 'https://demo-cs.savy.im room/556/0']
+PASS answers in the notice, the process ended 
+PASS answers in the notice without a network; it goes once there is one, nobody opens the app 4 s after the network came back
+PASS marks as read in the notice, and the web knows 
+PASS read on the web: the notice goes when the app is opened 
+PASS switched off in the table it is silent, on again it rings 
+PASS a picture and a file come: seen, opened mCurrentFocus=Window{950a08e u0 com.google.android.apps.photos/com.google.android.apps.photos.pager.HostPhotoPagerActivity}
+PASS sends a photo and a file, with words and alone {'id': 470857, 'name': '1000000018.webp', 'mime': 'image/webp', 'size': 518, 'url': 'https://demo-cs.savy.im/crm-api/crm/v1/files/470857/raw/1000000018.webp', 'thumb': 'https://demo-cs.savy.im/crm-api
+PASS a photo chosen without a network waits, outlives the process and goes once 
+PASS signed out: nothing rings and nothing stands ['/data/data/im.savy.app/files/savy/marks/582a16ac8ae57c7f70083b6dcd943c0b', '/data/data/im.savy.app/files/savy/newest.json', '/data/data/im.savy.app/files/savy/companies.json']
+PASS no crash unnamed {}, small {'Trial more 2 37488': '411x31 dp', 'Přiřadím si úkol, kartu nebo p': '52x26 dp'}

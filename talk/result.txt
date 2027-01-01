@@ -1,0 +1,8 @@
+PASS 00 installs, signs in, the talk's stand-in between 
+PASS 01 a talk: the microphone's sound goes out, the voice comes out 
+PASS 02 interrupted, muted, the way of the sound, a value 
+PASS 03 the screen locked for a minute, Home: it goes on 
+PASS 04 ten seconds without a network, then a minute 
+PASS 05 a call from outside holds it 
+PASS 06 hung up in the notice: nothing is left 
+PASS 07 hung up at once, Czech, large letters, sideways 

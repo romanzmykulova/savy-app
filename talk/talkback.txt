@@ -1,0 +1,1 @@
+== cs sideways: ['Zpět', 'Rozhovor: Anna', 'Vidíte ho jen vy', 'Anna', 'AI', '21:58', 'Answer 6 of the played voice.', 'Mluvte, až budete chtít.', 'Poslouchám', 'Rychlost', 'Napsat', 'Ztlumit', 'Zavěsit']

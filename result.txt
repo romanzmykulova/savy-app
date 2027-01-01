@@ -1,0 +1,59 @@
+== steps.py
+PASS installs and opens 
+PASS a site without a CRM 
+PASS the browser closed without an answer, once more, then Do not connect after closing: ['Connect Savy', 'Type the address where your organization opens Savy. A copied link of any of its pages works too.', 'demo-cs.savy.im', 'Address of Savy', 'Sign in to savy.im in the browser. It brings you back here.', 'Continue']
+PASS signs in through the browser 
+PASS a colleague makes a room, and it comes by itself after 2.3 s
+PASS two people talk without a reload an answer is on the screen after [6.6, 2.0, 4.3] s (the demo has no live stream: asked every 4 s)
+PASS a thread 
+PASS the look: pages slide, the way back follows the finger, what a press on a message offers let go: the room is still there; pulled: the list
+PASS a few new ones: the room opens at the newest; the list keeps its place; a quick second tap is no second step all three
+PASS flight mode and back loses and doubles nothing 
+PASS opened cold 1870 ms (median of [2068, 1870, 2096, 1710, 1861])
+PASS text in the box: turned, home and back, the process ended in a room and in a thread {'turned': True, 'turned back': True, 'home and back': True, 'room after the process ended': True, 'draft after the process ended, room': True, 'thread after the process ended': True, 'draft after the process ended, thread': True, 'back to the room': True}
+PASS several messages arrive at once while the end is being read {4: True, 2: True}
+PASS a finger drawn to the right leads back, from the middle of the page; a short one and one to the left do not 
+PASS the back key from everywhere keyboard>room, thread>room, room>list, dialog>companies, add>companies, companies>list, list>out of the app
+PASS an edited and a deleted message while the room is open edit seen after 6.6 s; 'deleted' line: False, after reopening: False
+PASS markdown {'code': ('[213,1116][948,1169]', '[187,1116][948,1169]'), 'table': ('[203,755][335,808]', '[187,755][190,808]')}
+PASS unread in two rooms: dot, number, and opening ends it, on the web too shown after 4.0 s; on the web afterwards {595: (False, 0), 588: (False, 0)}
+PASS many unread: the room opens where the new ones begin read up to Line 010 of 120; the room opened showing [9]..[16], 'New' line in sight: True
+PASS a long talk: up to the first, nothing missing or twice, no jump all 120 seen in order
+PASS reading further up while a new one arrives, and the way down 
+PASS largest letters, upright and sideways, with the keyboard up: newest in sight with keyboard True, field [157,1343][797,1469]; newest after typing True, send True; side: newest in sight with keyboard True, field [196,236][2117,362]; newest after typing True, send True
+PASS Czech and the person's colours: kitten mixed, kitten dark, flora light, as the phone Marcus had and has again ocean mixed
+PASS links of ours from the browser link 1: app came forward True, still on rooms True; link 2: app came forward True, still on rooms True; good link: address in the field, nothing connected by itself; back from it: rooms True
+PASS the same company added twice one company
+PASS forty times to the organizations and back, by tap and key, the list pushed about between: no press is lost, no page stands still the bar for a screen reader: ['[0,128][1080,254]', '[0,128][1080,265]', '[0,128][1080,278]', '[0,128][1080,287]', '[0,128][1080,288]', '[0,128][1080,295]', '[0,128][1080,305]', '[0,128][1080,310]', '[0,128][1080,317]']; seen after 2.3 s, the slowest 2.4 s (two looks at the screen take that long)
+PASS signed out from the web: what the app says, in again, the message arrives once said after 2.0 s; arrived once
+PASS TalkBack: every control has words 20 screens; under 48 dp: {'✅': '15x48 dp', 'Add a reaction': '48x35 dp', 'Trial more 1 37486': '411x31 dp', 'Reply': '61x35 dp', 'Room, person or message': '729x24 dp', 'New conversation': '48x24 dp', 'Vlákna': '25x48 dp', 'Trial more 2 37488': '411x31 dp'}
+PASS signed out in the app, nothing of the company stays 
+PASS no crash []
+== notices.py
+PASS installs, signs in, is asked and lets it ring 
+PASS tries a notice from the table after 0.1 s
+PASS a direct message, the app in the background, its process ended, five each {'background': [0.3, 0.3, 0.3, 0.4, 0.3], 'ended': [0.3, 0.4, 0.3, 0.3, 0.3]}
+PASS a tap leads into the room, the message is there, the notice is gone 6.3 s, uiautomator's own time in it
+PASS silent while the room is open, rings while another place is 
+PASS a mention in a thread: another notice, a tap lands in the thread and back leads to the room ['https://demo-cs.savy.im room/597/9352', 'https://demo-cs.savy.im room/556/0']
+PASS answers in the notice, the process ended 
+PASS answers in the notice without a network; it goes once there is one, nobody opens the app 4 s after the network came back
+PASS marks as read in the notice, and the web knows 
+PASS read on the web: the notice goes when the app is opened 
+PASS switched off in the table it is silent, on again it rings 
+PASS a picture and a file come: seen, opened mCurrentFocus=Window{950a08e u0 com.google.android.apps.photos/com.google.android.apps.photos.pager.HostPhotoPagerActivity}
+PASS sends a photo and a file, with words and alone {'id': 470857, 'name': '1000000018.webp', 'mime': 'image/webp', 'size': 518, 'url': 'https://demo-cs.savy.im/crm-api/crm/v1/files/470857/raw/1000000018.webp', 'thumb': 'https://demo-cs.savy.im/crm-api
+PASS a photo chosen without a network waits, outlives the process and goes once 
+PASS signed out: nothing rings and nothing stands ['/data/data/im.savy.app/files/savy/marks/582a16ac8ae57c7f70083b6dcd943c0b', '/data/data/im.savy.app/files/savy/newest.json', '/data/data/im.savy.app/files/savy/companies.json']
+PASS no crash unnamed {}, small {'Trial more 2 37488': '411x31 dp', 'Přiřadím si úkol, kartu nebo p': '52x26 dp'}
+== talk.py
+PASS 00 installs, signs in, the talk's stand-in between 
+PASS 01 a talk: the microphone's sound goes out, the voice comes out 
+PASS 02 interrupted, muted, the way of the sound, a value 
+PASS 03 the screen locked for a minute, Home: it goes on 
+PASS 04 ten seconds without a network, then a minute 
+PASS 05 a call from outside holds it 
+PASS 06 hung up in the notice: nothing is left 
+PASS 07 hung up at once, Czech, large letters, sideways 
+apk 953bafdb7badf61306a3e8352194d49939961f1a1a628636b1902e522f2edc94
+commit f3baeb78dce8f9c75af8332e092f089b964ba2c0 success

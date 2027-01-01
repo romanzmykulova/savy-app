@@ -1,0 +1,12 @@
+anna 1131; ['savy.im, choose an organization', 'savy.im', 'Team Chat', 'Room, person or message', 'New conversation', 'All', 'Unread', '18', 'For me', '16', 'Direct', 'Threads']
+frames a second 25.0; {'service': True, 'locks': ['savy:call'], 'mode': 'MODE_IN_COMMUNICATION', 'microphone': True, 'notice': True}
+heard 6000 ms of 6000 in 6.8 s, told 12 times
+cut after 5533 ms
+one way of the sound alone
+locked: frames 25.0 then 25.0, heard 4000; {'service': True, 'locks': ['savy:call'], 'mode': 'MODE_IN_COMMUNICATION', 'microphone': True, 'notice': True}
+dropped: {'service': False, 'locks': [], 'mode': 'MODE_NORMAL', 'microphone': False, 'notice': False}
+held: frames 0.0; Another call has the sound.. The talk waits, and the work you gave goes on. Go on talking Speed Write Mute Hang up
+after it: frames 25.0; Nothing is heard.. The microphone is on but silent. Is something covering it, or is a headset connected? Speed Write Mute Hang up
+Hang Up stands at (398, 848)
+after: {'service': False, 'locks': [], 'mode': 'MODE_NORMAL', 'microphone': False, 'notice': False}
+crashes of ours: 0

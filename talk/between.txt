@@ -1,0 +1,102 @@
+-packages/aiohttp/http_writer.py", line 239, in send_headers
+    self._write(headers_buf)
+    ~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/http_writer.py", line 103, in _write
+    raise ClientConnectionResetError("Cannot write to closing transport")
+aiohttp.client_exceptions.ClientConnectionResetError: Cannot write to closing transport
+Error handling request from 127.0.0.1
+Traceback (most recent call last):
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_protocol.py", line 577, in _handle_request
+    resp = await request_handler(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_app.py", line 563, in _handle
+    return await handler(request)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/savy-app/savy-app/tools/e2e/between.py", line 46, in passes
+    await out.prepare(q)
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 464, in prepare
+    return await self._start(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 472, in _start
+    await self._write_headers()
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 553, in _write_headers
+    writer.send_headers()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/http_writer.py", line 239, in send_headers
+    self._write(headers_buf)
+    ~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/http_writer.py", line 103, in _write
+    raise ClientConnectionResetError("Cannot write to closing transport")
+aiohttp.client_exceptions.ClientConnectionResetError: Cannot write to closing transport
+Error handling request from 127.0.0.1
+Traceback (most recent call last):
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_protocol.py", line 577, in _handle_request
+    resp = await request_handler(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_app.py", line 563, in _handle
+    return await handler(request)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/savy-app/savy-app/tools/e2e/between.py", line 46, in passes
+    await out.prepare(q)
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 464, in prepare
+    return await self._start(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 472, in _start
+    await self._write_headers()
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 553, in _write_headers
+    writer.send_headers()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/http_writer.py", line 239, in send_headers
+    self._write(headers_buf)
+    ~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/http_writer.py", line 103, in _write
+    raise ClientConnectionResetError("Cannot write to closing transport")
+aiohttp.client_exceptions.ClientConnectionResetError: Cannot write to closing transport
+Error handling request from 127.0.0.1
+Traceback (most recent call last):
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_protocol.py", line 577, in _handle_request
+    resp = await request_handler(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_app.py", line 563, in _handle
+    return await handler(request)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/savy-app/savy-app/tools/e2e/between.py", line 46, in passes
+    await out.prepare(q)
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 464, in prepare
+    return await self._start(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 472, in _start
+    await self._write_headers()
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 553, in _write_headers
+    writer.send_headers()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/http_writer.py", line 239, in send_headers
+    self._write(headers_buf)
+    ~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/http_writer.py", line 103, in _write
+    raise ClientConnectionResetError("Cannot write to closing transport")
+aiohttp.client_exceptions.ClientConnectionResetError: Cannot write to closing transport
+Error handling request from 127.0.0.1
+Traceback (most recent call last):
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_protocol.py", line 577, in _handle_request
+    resp = await request_handler(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_app.py", line 563, in _handle
+    return await handler(request)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/savy-app/savy-app/tools/e2e/between.py", line 46, in passes
+    await out.prepare(q)
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 464, in prepare
+    return await self._start(request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 472, in _start
+    await self._write_headers()
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/web_response.py", line 553, in _write_headers
+    writer.send_headers()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/http_writer.py", line 239, in send_headers
+    self._write(headers_buf)
+    ~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/between/lib/python3.14/site-packages/aiohttp/http_writer.py", line 103, in _write
+    raise ClientConnectionResetError("Cannot write to closing transport")
+aiohttp.client_exceptions.ClientConnectionResetError: Cannot write to closing transport
