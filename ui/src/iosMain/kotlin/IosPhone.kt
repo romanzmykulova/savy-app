@@ -66,7 +66,8 @@ internal val savy: Savy by lazy {
 /** A page of a CRM handed its address over (`onOpenURL`). */
 fun opened(link: String) = savy.came(link)
 
-private object OverTheApp : NSObject(), ASWebAuthenticationPresentationContextProvidingProtocol {
+/** A class: the iPhone's compiler makes no singleton of an Apple object. */
+private class OverTheApp : NSObject(), ASWebAuthenticationPresentationContextProvidingProtocol {
     override fun presentationAnchorForWebAuthenticationSession(session: ASWebAuthenticationSession): ASPresentationAnchor = UIApplication.sharedApplication.keyWindow
 }
 
@@ -74,11 +75,12 @@ private object IosPhone : Phone {
     override val vault = KeychainVault
     override val files = Folder(Path(NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).first() as String, "savy"))
     override val name: String get() = UIDevice.currentDevice.name
+    private val over = OverTheApp()
     private var going: ASWebAuthenticationSession? = null
 
     override fun browse(url: String): Boolean {
         val session = ASWebAuthenticationSession(NSURL(string = url), "im.savy.app") { back, _ -> going = null; back?.absoluteString?.let(savy::came) ?: savy.calm() }
-        session.presentationContextProvider = OverTheApp
+        session.presentationContextProvider = over
         going = session
         return session.start()
     }
