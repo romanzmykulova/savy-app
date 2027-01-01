@@ -16,8 +16,8 @@ import androidx.compose.ui.unit.dp
 
 /** The signs of the app, one hand: lines of one width on a field of 24, round at their ends. */
 object Signs {
-    private fun line(name: String, path: String) = lazy(LazyThreadSafetyMode.NONE) {
-        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), stroke = SolidColor(Color.Black), strokeLineWidth = 1.9f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round).build()
+    private fun line(name: String, path: String, /** Filled, not an outline. */ solid: Boolean = false) = lazy(LazyThreadSafetyMode.NONE) {
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = if (solid) SolidColor(Color.Black) else null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.9f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round).build()
     }
     val back by line("back", "M20 12H4.5M11 5.5L4.5 12L11 18.5")
     val choose by line("choose", "M7 10L12 15L17 10")
@@ -46,7 +46,7 @@ object Signs {
     val search by line("search", "M10.500 4.500A6 6 0 1 1 10.490 4.500ZM15 15L19.500 19.500")
     val spark by line("spark", "M11 4.500L12.700 9.300L17.500 11L12.700 12.700L11 17.500L9.300 12.700L4.500 11L9.300 9.300ZM18 15.500V19.500M16 17.500H20")
     val on by line("on", "M9.500 6L15.500 12L9.500 18")
-    val stop by line("stop", "M8 7H16A1 1 0 0 1 17 8V16A1 1 0 0 1 16 17H8A1 1 0 0 1 7 16V8A1 1 0 0 1 8 7Z")
+    val stop by line("stop", "M8 7H16A1 1 0 0 1 17 8V16A1 1 0 0 1 16 17H8A1 1 0 0 1 7 16V8A1 1 0 0 1 8 7Z", solid = true)
     val microphone by line("microphone", "M12 3.500A2.800 2.800 0 0 1 14.800 6.300V11.500A2.800 2.800 0 0 1 9.200 11.500V6.300A2.800 2.800 0 0 1 12 3.500ZM6 11.500A6 6 0 0 0 18 11.500M12 17.500V20.500M9 20.500H15")
     val asks by line("asks", "M9 9.300A3 3 0 1 1 13.200 12C12.300 12.500 12 13.100 12 14.200M12 17.600V17.700")
     val repeat by line("repeat", "M5 11V10A3.500 3.500 0 0 1 8.500 6.500H18.500M15.500 3.500L18.500 6.500L15.500 9.500M19 13V14A3.500 3.500 0 0 1 15.500 17.500H5.500M8.500 14.500L5.500 17.500L8.500 20.500")

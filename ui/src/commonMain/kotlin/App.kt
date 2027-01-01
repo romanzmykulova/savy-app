@@ -129,7 +129,7 @@ fun SavyApp(savy: Savy, modifier: Modifier = Modifier) {
                             place[0] == "bring" -> BringScreen(there, place[1].toInt(), place[2].toInt(), away) { root -> if (on) lead(place[1].toInt(), root, 0) }
                             place[0] == "ais" -> AiListScreen(savy, there, away, { if (on) go("ai/$it") }) { if (on) go("ai-new") }
                             place[0] == "ai" -> AiChatScreen(savy, there, place[1].toInt(), on, away, { if (on) go("ai-new") }) { if (on) go("ai/$it") }
-                            place[0] == "ai-new" -> AiNewScreen(there, away) { if (on) path = path.substringBeforeLast('\n') + "\nai/$it" }
+                            place[0] == "ai-new" -> AiNewScreen(savy, there, away) { if (on) path = path.substringBeforeLast('\n') + "\nai/$it" }
                             place[0] == "about" -> AboutScreen(there, place[1].toInt(), away, { r, t, m -> if (on) lead(r, t, m) }) { if (on) path = "" }
                             place[0] == "pins" -> PinsScreen(there, place[1].toInt(), away) { r, t, m -> if (on) lead(r, t, m) }
                             place[0] == "sum" -> SumScreen(there, place[1].toInt(), place[2].toInt(), place[3].toInt(), away) { r, t, m -> if (on) lead(r, t, m) }
