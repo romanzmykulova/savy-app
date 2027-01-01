@@ -15,7 +15,8 @@ x() { xcodebuild -project iosApp/Savy.xcodeproj -scheme Savy -derivedDataPath bu
 enter() {
   [[ "${CRM_DEMO_LINK:-}" == https://demo-cs.savy.im/* ]] || { echo "error: CRM_DEMO_LINK is not there"; return 1; }
   xcrun simctl openurl "$phone" "$CRM_DEMO_LINK" > /dev/null 2>&1 || { echo "error: the demo was not opened"; return 1; }
-  sleep 45; xcrun simctl terminate "$phone" com.apple.mobilesafari > /dev/null 2>&1; sleep 3
+  # The keyboard's own welcome would take the first letters.
+  for d in com.apple.keyboard.preferences com.apple.Preferences; do xcrun simctl spawn "$phone" defaults write $d DidShowContinuousPathIntroduction -bool true; done; sleep 20
 }
 if [ "${1:-use}" = build ]; then part app x build -destination "generic/platform=iOS Simulator" ARCHS=arm64; end; fi
 phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for k,v in sorted(json.load(sys.stdin)["devices"].items()) if "iOS-" in k for x in v if x["name"].startswith("iPhone")]; print(d[-1]["udid"], d[-1]["name"])')
