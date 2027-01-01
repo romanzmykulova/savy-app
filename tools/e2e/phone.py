@@ -250,7 +250,13 @@ def connect(seconds=30):
     while time.time() < end:
         n = next((n for n in nodes() if n.get("text") in ("Připojit", "Connect") and "Button" in n.get("class", "")), None)
         if n is not None: shell("input tap %d %d" % middle(n)); time.sleep(0.5); return
-        time.sleep(0.5)
+        # The browser tells a screen reader of its buttons late now and then: a key wakes it.
+        shell("input keyevent KEYCODE_TAB"); time.sleep(1.5)
+    # In sight, but never told of: it stands in the upper third between these two lines.
+    above = next((bounds(n) for n in nodes() if (n.get("text") or "").startswith(("Nezačali jste", "Did you not"))), None); below = next((bounds(n) for n in nodes() if (n.get("text") or "").startswith(("Telefon kdykoli", "Sign the phone out"))), None)
+    if above and below:
+        shell("input tap %d %d" % ((above[0] + above[2]) // 2, above[3] + (below[1] - above[3]) * 32 // 100)); time.sleep(3)
+        if not any((n.get("text") or "").startswith(("Telefon kdykoli", "Sign the phone out")) for n in nodes()): print("connect: pressed by its place"); return
     raise AssertionError("no button to connect")
 
 
