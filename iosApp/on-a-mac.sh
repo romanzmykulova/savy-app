@@ -13,11 +13,9 @@ part tools env HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen
 (cd iosApp && xcodegen generate -q) || { red=1; end; }
 x() { xcodebuild -project iosApp/Savy.xcodeproj -scheme Savy -derivedDataPath build/xcode "$@"; }
 enter() {
-  [[ "${CRM_DEMO_LINK:-}" == https://demo-cs.savy.im/* ]] || { echo "error: CRM_DEMO_LINK is not there"; return 1; }
-  # A phone just started opens nothing for a while.
-  local n=0; until xcrun simctl openurl "$phone" "$CRM_DEMO_LINK" > /dev/null 2>&1; do n=$((n+1)); [ $n -lt 12 ] || { echo "error: the demo was not opened"; return 1; }; sleep 10; done; echo "opened after $n refusals"
+  [[ "${CRM_DEMO_LINK:-}" == https://demo-cs.savy.im/*demo_access=* ]] || { echo "error: CRM_DEMO_LINK is not there"; return 1; }
   # The keyboard's own welcome would take the first letters.
-  for d in com.apple.keyboard.preferences com.apple.Preferences; do xcrun simctl spawn "$phone" defaults write $d DidShowContinuousPathIntroduction -bool true; done; sleep 20
+  local d; for d in com.apple.keyboard.preferences com.apple.Preferences; do xcrun simctl spawn "$phone" defaults write $d DidShowContinuousPathIntroduction -bool true; done
 }
 if [ "${1:-use}" = build ]; then part app x build -destination "generic/platform=iOS Simulator" ARCHS=arm64; end; fi
 phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=[x for k,v in sorted(json.load(sys.stdin)["devices"].items()) if "iOS-" in k for x in v if x["name"].startswith("iPhone")]; print(d[-1]["udid"], d[-1]["name"])')
@@ -25,8 +23,9 @@ echo "$phone, $(xcodebuild -version | tr '\n' ' ')" | tee -a "$OUT/result.txt"; 
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 part simulator xcrun simctl bootstatus "$phone" -b
 part app x build-for-testing -destination "id=$phone"; [ $red = 0 ] || end
-# Safari is let into the demo once; the window the app signs in with has Safari's cookies. No picture is taken of it.
+# xcodebuild hands TEST_RUNNER_* to the trial without its prefix.
 part demo enter; [ $red = 0 ] || end
+export TEST_RUNNER_SAVY_DEMO_ACCESS="${CRM_DEMO_LINK##*demo_access=}"
 part use x test-without-building -destination "id=$phone" -test-timeouts-enabled YES -default-test-execution-time-allowance 420
 grep -aE "Test Case .*(passed|failed)|error: -" "$OUT/use.log" | cut -c1-300 >> "$OUT/result.txt"
 end

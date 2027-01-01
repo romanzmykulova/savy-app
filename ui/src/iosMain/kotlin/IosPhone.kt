@@ -30,6 +30,7 @@ import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSData
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
@@ -77,9 +78,12 @@ private object IosPhone : Phone {
     override val name: String get() = UIDevice.currentDevice.name
     private val over = OverTheApp()
     private var going: ASWebAuthenticationSession? = null
+    /** The simulator's sign-in window has no cookie of Safari's: the way into the demo comes with the trial. Never in an app that is given out. */
+    @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+    private val gate = if (Platform.isDebugBinary) (NSProcessInfo.processInfo.environment["SAVY_DEMO_ACCESS"] as? String)?.let { "&demo_access=$it" }.orEmpty() else ""
 
     override fun browse(url: String): Boolean {
-        val session = ASWebAuthenticationSession(NSURL(string = url), "im.savy.app") { back, _ -> going = null; back?.absoluteString?.let(savy::came) ?: savy.calm() }
+        val session = ASWebAuthenticationSession(NSURL(string = url + gate), "im.savy.app") { back, _ -> going = null; back?.absoluteString?.let(savy::came) ?: savy.calm() }
         session.presentationContextProvider = over
         going = session
         return session.start()

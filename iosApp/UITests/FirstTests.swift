@@ -5,9 +5,7 @@ final class FirstTests: XCTestCase {
     let app = XCUIApplication()
     let dir = "/tmp/said"
     override func setUp() { continueAfterFailure = false }
-    /** Safari may show the demo's link: no picture then. */
-    var secret = false
-    override func tearDown() { if (testRun?.failureCount ?? 0) > 0 && !secret { picture("red-" + (name.split(separator: " ").last.map(String.init) ?? "").replacingOccurrences(of: "]", with: "")) } }
+    override func tearDown() { if (testRun?.failureCount ?? 0) > 0 { picture("red-" + (name.split(separator: " ").last.map(String.init) ?? "").replacingOccurrences(of: "]", with: "")) } }
 
     func picture(_ name: String) { try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/\(name).png")) }
     func note(_ line: String) {
@@ -29,15 +27,11 @@ final class FirstTests: XCTestCase {
         tap(thing("address"), "address"); app.typeText("nonsense"); picture("02-keyboard"); tap(thing("continue"), "continue")
         XCTAssert(holding("not an address").waitForExistence(timeout: 10)); picture("03-no-address")
         tap(thing("address"), "address"); app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "example.com\n")
-        XCTAssert(holding("No Savy that knows this app").waitForExistence(timeout: 30)); picture("04-no-savy")
+        XCTAssert(holding("There is no Savy at example.com").waitForExistence(timeout: 30)); picture("04-no-savy")
     }
 
     func test2SignsIn() {
-        // Let in by the link the Mac opened: its cookie has to be there, and written down, before the app's window asks.
-        secret = true; let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari"); safari.activate()
-        let inside = safari.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Marcus Vega")).firstMatch.waitForExistence(timeout: 90)
-        note("Safari stands in the demo: \(inside)"); rest(5); XCUIDevice.shared.press(.home); rest(15); safari.terminate(); rest(3); secret = false
-        XCTAssert(inside, "the demo's link did not lead in")
+        app.launchEnvironment["SAVY_DEMO_ACCESS"] = ProcessInfo.processInfo.environment["SAVY_DEMO_ACCESS"] ?? ""
         open(); tap(thing("address"), "address"); app.typeText("demo-cs.savy.im\n")
         // The system asks whether the app may use the site.
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard"); let go = system.buttons["Continue"]
