@@ -56,6 +56,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -298,10 +299,17 @@ fun AiNewScreen(savy: Savy, space: Space, back: () -> Unit, made: (Int) -> Unit)
     val call = LocalCall.current; val c = call?.state?.collectAsState()?.value ?: Calling(); val boot by space.talks.boot.collectAsState(); val others = LocalPhoning.current?.state?.collectAsState()?.value?.on == true
     var which by remember { mutableStateOf(false) }; var way by rememberSaveable { mutableStateOf(true) }; LaunchedEffect(Unit) { if (call != null) space.talks.look() }
     val density = LocalDensity.current; val low = WindowInsets.ime.getBottom(density).let { it > 0 && with(density) { (LocalWindowInfo.current.containerSize.height - it).toDp() } < 320.dp }; val chosen = all?.firstOrNull { key(it) == with }
-    val spot = Spot(space.now.value.address, 0, 0, with = chosen?.agent ?: 0)
+    // root -1: a refusal here stands on no other page that asks for the same colleague.
+    val spot = Spot(space.now.value.address, 0, -1, with = chosen?.agent ?: 0); val phoning = LocalPhoning.current; val say = LocalToasts.current; var stays by remember { mutableStateOf(true) }; DisposableEffect(Unit) { onDispose { stays = false } }
     // The microphone first: without it no chat is made.
     val dial = micAsk { may -> if (call != null && chosen != null && !busy) { val how = How.Beside(chosen.name, way); if (!may) call.refused(space.talks, spot, how) else {
-        busy = true; space.chat.scoped { val id = space.aiChats.begin(project, chosen, name); if (id == null) busy = false else { call.begin(space.talks, Spot(spot.company, 0, 0, id), how); done = id } }
+        busy = true; space.chat.scoped {
+            // A call that runs here or on another device would take the place of this one, and the chat would stay empty.
+            space.talks.look(); val runs = call.state.value.on || phoning?.state?.value?.on == true || space.talks.boot.value?.live != null
+            if (runs) say.say(words.talk.says.getValue("running").let { (lead, more) -> "$lead $more" })
+            val id = if (runs || !stays) null else space.aiChats.begin(project, chosen, name)
+            if (id == null) busy = false else { if (stays) call.begin(space.talks, Spot(spot.company, 0, 0, id), how); done = id }
+        }
     } } }
     Page({ Bar(a.new, chosen?.name.orEmpty(), back) }, low) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).testTag("ai-whom"), contentPadding = PaddingValues(top = 10.dp, bottom = 10.dp)) {
