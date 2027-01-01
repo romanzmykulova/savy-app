@@ -7,7 +7,7 @@ on:
     - cron: '30 2 * * *'
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: main-${{ github.event_name }}, cancel-in-progress: true }
+concurrency: { group: "main-${{ github.event_name }}", cancel-in-progress: true }
 jobs:
   phones:
     if: github.event_name != 'schedule'

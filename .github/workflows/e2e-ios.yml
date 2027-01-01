@@ -16,7 +16,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: ~/.konan, key: "konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}" }
       - run: iosApp/on-a-mac.sh use
-        env: { OUT: /tmp/said }
+        env: { OUT: /tmp/said, CRM_DEMO_LINK: "${{ secrets.CRM_DEMO_LINK }}" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: said-ios, path: /tmp/said, retention-days: 3 }
