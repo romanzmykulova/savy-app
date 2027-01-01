@@ -80,10 +80,13 @@ private object IosPhone : Phone {
     private var going: ASWebAuthenticationSession? = null
     /** The simulator's sign-in window has no cookie of Safari's: the way into the demo comes with the trial. Never in an app that is given out. */
     @OptIn(kotlin.experimental.ExperimentalNativeApi::class)
-    private val gate = if (Platform.isDebugBinary) (NSProcessInfo.processInfo.environment["SAVY_DEMO_ACCESS"] as? String)?.let { "&demo_access=$it" }.orEmpty() else ""
+    private val gate = if (Platform.isDebugBinary) (NSProcessInfo.processInfo.environment["SAVY_DEMO_ACCESS"] as? String).orEmpty() else ""
+    /** By way of the sign-in page: the page that connects sends one on before the demo has seen its key. */
+    private fun letIn(url: String): String = if (gate.isEmpty()) url else url.split('/').take(3).joinToString("/") + "/sign-in/?demo_access=$gate&redirect_to=" +
+        url.encodeToByteArray().joinToString("") { b -> val c = b.toInt().toChar(); if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c in "-_.~") "$c" else "%" + (b.toInt() and 0xff).toString(16).uppercase().padStart(2, '0') }
 
     override fun browse(url: String): Boolean {
-        val session = ASWebAuthenticationSession(NSURL(string = url + gate), "im.savy.app") { back, _ -> going = null; back?.absoluteString?.let(savy::came) ?: savy.calm() }
+        val session = ASWebAuthenticationSession(NSURL(string = letIn(url)), "im.savy.app") { back, _ -> going = null; back?.absoluteString?.let(savy::came) ?: savy.calm() }
         session.presentationContextProvider = over
         going = session
         return session.start()
