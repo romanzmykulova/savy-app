@@ -14,7 +14,8 @@ part tools env HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen
 x() { xcodebuild -project iosApp/Savy.xcodeproj -scheme Savy -derivedDataPath build/xcode "$@"; }
 enter() {
   [[ "${CRM_DEMO_LINK:-}" == https://demo-cs.savy.im/* ]] || { echo "error: CRM_DEMO_LINK is not there"; return 1; }
-  xcrun simctl openurl "$phone" "$CRM_DEMO_LINK" > /dev/null 2>&1 || { echo "error: the demo was not opened"; return 1; }
+  # A phone just started opens nothing for a while.
+  local n=0; until xcrun simctl openurl "$phone" "$CRM_DEMO_LINK" > /dev/null 2>&1; do n=$((n+1)); [ $n -lt 12 ] || { echo "error: the demo was not opened"; return 1; }; sleep 10; done; echo "opened after $n refusals"
   # The keyboard's own welcome would take the first letters.
   for d in com.apple.keyboard.preferences com.apple.Preferences; do xcrun simctl spawn "$phone" defaults write $d DidShowContinuousPathIntroduction -bool true; done; sleep 20
 }
