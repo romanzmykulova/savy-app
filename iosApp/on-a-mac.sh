@@ -1,11 +1,12 @@
 #!/bin/bash
 # On a Mac of GitHub: builds the app, opens it in the iPhone simulator and uses it. What it saw is in $OUT.
-# usage: on-a-mac.sh build | use      `use` needs CRM_DEMO_LINK, the way into the demo: a secret, in nothing that leaves the machine.
+# usage: on-a-mac.sh build | use | clean      `use` needs CRM_DEMO_LINK, the way into the demo: a secret, in nothing that leaves the machine.
 set -uo pipefail
 cd "$(dirname "$0")/.."; OUT=${OUT:-/tmp/said}; mkdir -p "$OUT"; t0=$(date +%s); red=0
 part() { local n=$1; shift; if "$@" > "$OUT/$n.log" 2>&1; then echo "PASS $n $(( $(date +%s)-t0 )) s"; else red=1; echo "FAIL $n $(( $(date +%s)-t0 )) s"; grep -E '(^|[^a-z])e: |error:|Undefined|went wrong|FAILED|\*\* ' "$OUT/$n.log" | sort -u | head -20 | cut -c1-300; false; fi | tee -a "$OUT/result.txt"; [ "${PIPESTATUS[0]}" = 0 ] || red=1; }
 clean() { python3 -c 'import glob,sys; sys.path.insert(0,"tools/e2e"); from other import clean
 for f in glob.glob(sys.argv[1]+"/*.log")+glob.glob(sys.argv[1]+"/*.txt"): said=open(f,errors="replace").read(); open(f,"w").write(clean(said))' "$OUT"; }
+[ "${1:-use}" != clean ] || { clean; exit; }
 end() { clean || rm -f "$OUT"/*.log; [ $red = 0 ] && find "$OUT" -name '*.log' -delete || for l in "$OUT"/*.log; do tail -c 60000 "$l" > "$l.x"; mv "$l.x" "$l"; done; exit $red; }
 part framework ./gradlew --no-daemon -q :ui:linkDebugFrameworkIosSimulatorArm64; [ $red = 0 ] || end
 part tools env HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen

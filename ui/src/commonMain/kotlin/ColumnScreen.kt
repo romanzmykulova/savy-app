@@ -260,7 +260,7 @@ fun ColumnScreen(savy: Savy, space: Space, company: Company, room: Int, root: In
     fun about(id: Int, name: String): How = if (from == 0) How.Plain(id, name) else How.About(id, name, from)
     if (whom) Whom(space, room, list.people[alone]?.let { Callable(alone, it.name, "", it.avatar, true) }, column.messages.lastOrNull { it.byAi && !it.deleted }?.author ?: 0, { whom = false }) { whom = false; with = about(it.id, it.name); dial() }
     // A summary is offered where there is enough to sum up, and only when somebody can write it.
-    val much = if (root > 0) column.messages.count { it.id != root && !it.deleted } >= 20 else freshAfter >= 0 && column.messages.count { it.id > freshAfter && it.author != me && it.kind != "event" && !it.deleted } >= 20
+    val much = if (root > 0) column.messages.count { it.id != root && !it.deleted } >= 20 else freshAfter >= 0 && (freshAfter == 0 && column.moreBefore || column.messages.count { it.id > freshAfter && it.author != me && it.kind != "event" && !it.deleted } >= 20)
     var writer by remember { mutableStateOf<Writer?>(null) }; LaunchedEffect(much, column.fresh) { if (much && column.fresh) writer = chat.doors.writer() }
 
     val talk: @Composable ColumnScope.() -> Unit = {

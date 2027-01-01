@@ -185,6 +185,8 @@ fun AiListScreen(savy: Savy, space: Space, back: () -> Unit, chat: (Int) -> Unit
         }
     }
     val alone = space.now.collectAsState().value.about.features.aiAlone
+    // Chats without a project were taken away meanwhile.
+    LaunchedEffect(alone, project) { if (!alone && project == NONE) ai.choose(AiScope()) }
     if (picks) Choose(space, a.which, projects = true, people = false, first = listOf(Triple(Signs.folder, a.allProjects) { ai.choose(AiScope()); picks = false }) + (if (alone) listOf(Triple(Signs.talk, a.noProject) { ai.choose(AiScope(NONE)); picks = false }) else emptyList()), close = { picks = false }) { _, p -> if (p != null) ai.choose(AiScope(p.id, p.title)); picks = false }
 }
 
@@ -284,7 +286,7 @@ fun AiNewScreen(space: Space, back: () -> Unit, made: (Int) -> Unit) {
     var all by remember { mutableStateOf<List<Colleague>?>(null) }; var lost by remember { mutableStateOf(false) }; var turn by remember { mutableIntStateOf(0) }; var busy by remember { mutableStateOf(false) }; val offline by space.aiChats.offline.collectAsState()
     val alone = space.now.collectAsState().value.about.features.aiAlone
     fun key(c: Colleague) = "${c.agent}/${c.slug}"
-    LaunchedEffect(project, turn, offline) {
+    LaunchedEffect(project, turn, offline, alone) {
         all = null; lost = false; if (project == 0 && !alone) return@LaunchedEffect; val got = space.aiChats.colleagues(project); all = got; lost = got == null
         // The one the CRM would take; whom the person chose stays where they work there too.
         if (got != null && got.none { key(it) == with }) with = (got.firstOrNull { it.chosen } ?: got.firstOrNull { it.first }.takeIf { got.count { c -> c.first } == 1 } ?: got.singleOrNull())?.let(::key).orEmpty()

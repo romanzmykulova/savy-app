@@ -17,8 +17,13 @@ jobs:
         with: { path: ~/.konan, key: "konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}" }
       - run: iosApp/on-a-mac.sh use
         env: { OUT: /tmp/said, CRM_DEMO_LINK: "${{ secrets.CRM_DEMO_LINK }}" }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Also when the step above was cut off: nothing leaves before the demo's link is out of it.
+      - id: clean
         if: always()
+        run: iosApp/on-a-mac.sh clean
+        env: { OUT: /tmp/said, CRM_DEMO_LINK: "${{ secrets.CRM_DEMO_LINK }}" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.clean.outcome == 'success'
         with: { name: said-ios, path: /tmp/said, retention-days: 3 }
   say:
     needs: ios
