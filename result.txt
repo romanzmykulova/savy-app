@@ -1,0 +1,25 @@
+PASS framework 538 s
+PASS tools 547 s
+2842ADE0-EA39-4B18-B79F-3874B9EB5ECE iPhone 17, Xcode 26.6 Build version 17F113 
+PASS simulator 653 s
+PASS app 843 s
+PASS demo 861 s
+FAIL use 1321 s
+** TEST EXECUTE FAILED **
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:17: error: -[UITests.FirstTests test6SignsOut] : XCTAssertTrue failed - not there: companies
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:46: error: -[UITests.FirstTests test2SignsIn] : failed - no button ["Marcus Vega"]
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:53: error: -[UITests.FirstTests test3WritesInARoom] : XCTAssertTrue failed
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:66: error: -[UITests.FirstTests test4TheOtherPages] : XCTAssertTrue failed
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:77: error: -[UITests.FirstTests test5CzechDarkAndLarge] : XCTAssertTrue failed
+Test Case '-[UITests.FirstTests test1AddressIsTypedAndAnswered]' passed (56.271 seconds).
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:46: error: -[UITests.FirstTests test2SignsIn] : failed - no button ["Marcus Vega"]
+Test Case '-[UITests.FirstTests test2SignsIn]' failed (161.873 seconds).
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:53: error: -[UITests.FirstTests test3WritesInARoom] : XCTAssertTrue failed
+Test Case '-[UITests.FirstTests test3WritesInARoom]' failed (40.174 seconds).
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:66: error: -[UITests.FirstTests test4TheOtherPages] : XCTAssertTrue failed
+Test Case '-[UITests.FirstTests test4TheOtherPages]' failed (39.365 seconds).
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:77: error: -[UITests.FirstTests test5CzechDarkAndLarge] : XCTAssertTrue failed
+Test Case '-[UITests.FirstTests test5CzechDarkAndLarge]' failed (40.981 seconds).
+/Users/runner/work/savy-app/savy-app/iosApp/UITests/FirstTests.swift:17: error: -[UITests.FirstTests test6SignsOut] : XCTAssertTrue failed - not there: companies
+Test Case '-[UITests.FirstTests test6SignsOut]' failed (30.809 seconds).
+commit 8d1ac57d880ac448cb4627ec70ec4b027c0b25ff failure
